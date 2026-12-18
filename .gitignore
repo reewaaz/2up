@@ -1,0 +1,9 @@
+node_modules/
+dist-web/
+server/dist/
+*.log
+*.exe
+.DS_Store
+test-results/
+screenshots/
+shots/
