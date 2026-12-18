@@ -160,3 +160,27 @@ export function sanitizeIcon(raw: unknown): string {
 export function formatRoomCode(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
+
+/* ------------------------------------------------------------------ */
+/* Browser + Node safe randomness (Web Crypto)                         */
+/* ------------------------------------------------------------------ */
+
+export function secureRandomInt(max: number): number {
+  if (!Number.isFinite(max) || max <= 1) return 0;
+  const limit = Math.floor(0x1_0000_0000 / max) * max;
+  const buf = new Uint32Array(1);
+  for (let i = 0; i < 128; i++) {
+    globalThis.crypto.getRandomValues(buf);
+    if (buf[0] < limit) return buf[0] % max;
+  }
+  return Math.floor(Math.random() * max);
+}
+
+/** URL-safe random string (base64url, no padding). */
+export function secureRandomString(byteLength: number): string {
+  const bytes = new Uint8Array(byteLength);
+  globalThis.crypto.getRandomValues(bytes);
+  let binary = '';
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}

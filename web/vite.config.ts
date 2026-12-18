@@ -4,9 +4,14 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
+const base = process.env.PAGES_BASE || '/';
+const outDir = process.env.PAGES_OUT_DIR
+  ? path.resolve(root, process.env.PAGES_OUT_DIR)
+  : path.resolve(root, '../dist-web');
 
 export default defineConfig({
   root,
+  base,
   plugins: [react()],
   resolve: {
     alias: {
@@ -24,7 +29,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: path.resolve(root, '../dist-web'),
+    outDir,
     emptyOutDir: true,
     target: 'es2020',
   },

@@ -117,7 +117,8 @@ export const DrawingBoard = memo(function DrawingBoard({
     const emitChunk = (stroke: DrawStroke, points: number[]) => {
       if (!points.length) return;
       const chunk: DrawChunk = { id: stroke.id, color: stroke.color, size: stroke.size, points };
-      socket.volatile.emit('doodle:draw', chunk);
+      // Reliable delivery (not volatile): polling / weak mobile connections must not drop strokes.
+      socket.emit('doodle:draw', chunk);
     };
 
     const flush = () => {
@@ -312,7 +313,15 @@ export const DrawingBoard = memo(function DrawingBoard({
     socket.on('doodle:sync', onSync);
     socket.emit('doodle:requestSync');
 
+    // Self-healing: while drawing is active, ask for the authoritative stroke
+    // snapshot once a second. Any chunk that was lost or delayed on a flaky link
+    // is repaired on the next sync, so the art can never stay blank.
+    const syncTimer = window.setInterval(() => {
+      if (!propsRef.current.disabled) socket.emit('doodle:requestSync');
+    }, 1100);
+
     return () => {
+      window.clearInterval(syncTimer);
       socket.off('doodle:draw', onRemoteDraw);
       socket.off('doodle:undo', onUndo);
       socket.off('doodle:clear', onClear);

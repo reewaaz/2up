@@ -13,6 +13,19 @@ Head-to-head party games for two people on two phones. Share a link or a 4-lette
 
 Built for phones: portrait-first, safe-area aware, installable PWA, synthesized WebAudio sound, `navigator.vibrate` haptics, and a Three.js backdrop of glossy floating shapes. Scores persist across rematches and game swaps in a room ("SERIES · Alex 2 — 1 Sam").
 
+## ▶ Play online now
+
+**https://reewaaz.github.io/2up/**
+
+Open it on both phones — no install, no accounts. One player taps **Start a room**, the other scans the QR / opens the invite link (or types the 4-letter code). The GitHub Pages build runs the zero-server online mode described below.
+
+Two online modes share the same UI and rules:
+
+| Mode | Where | How realtime works | Good to know |
+| --- | --- | --- | --- |
+| **Static online** (default live link) | GitHub Pages (`docs/`) | The host tab runs the authoritative `GameHub` in-browser; messages travel over the public EMQX MQTT broker (WSS). | Zero hosting cost, always awake. Host must keep the tab open (refresh closes the room). Guest refresh auto-rejoins. Slightly higher latency than a dedicated server — host has an edge in Quick Draw. Rooms are casual/public-topic; don't share secrets. |
+| **Full server** (premium) | Render free web service | Authoritative Node + Socket.IO server; see one-click deploy below. | Best latency and fairness, both tabs can refresh/reconnect, pauses the game on drops. Sleeps after ~15 min idle. |
+
 ---
 
 ## Run locally
@@ -71,8 +84,18 @@ Sign in with GitHub when prompted, approve access to the `2up` repo, and Render 
 - **Rooms:** 4-letter codes (no ambiguous `I/O/0/1`), plus shareable `/?room=CODE` links and a QR code.
 - **Server-authoritative:** timers, answers (correct answers never reach the client before reveal), tap counts, and reaction times are all computed on the server over Socket.IO.
 - **Pause & reconnect:** if a player drops mid-game, the game clock pauses and their seat is held for 30 seconds. Refreshing the tab rejoins automatically via a secret stored in `sessionStorage`. After 30 s the seat opens up and the room returns to the lobby.
-- **Drawing sync:** the drawer streams normalized stroke chunks (~22 Hz) to the server which relays them to the guesser and keeps a copy for reconnects.
+- **Drawing sync:** the drawer streams normalized stroke chunks (~22 Hz) as reliable (non-volatile) events. The guesser's canvas also pulls the authoritative stroke snapshot once a second while drawing, so lost or delayed chunks on flaky connections self-heal — the art can never stay blank.
 - **Rematch & series:** both players tap "Run it back" to restart the same game; "Change game" returns to the lobby with the series score intact.
+
+### Serverless online mode (GitHub Pages)
+
+Built with `npm run build:pages` into `docs/` (`VITE_STATIC_ONLINE=1`, base `/2up/`) and served by GitHub Pages.
+
+- `web/src/lib/staticOnline.ts` exposes the same socket-shaped API the UI already uses, backed by MQTT topics (`twoup-online/v2/<CODE>/in|out`).
+- The host instantiates the exact same `GameHub` class from `server/src/room.ts` in the browser; guest browsers only send intents (`join`, actions, drawing chunks) and receive validated, personalized state. Rules cannot be bypassed by the guest.
+- Presence: guests send a 2-second ping; the host pauses the game and holds the seat if a guest goes quiet. Guests rejoin with their `sessionStorage` secret. The host announces `room:closed` on leave/pagehide.
+- Preview the static build locally with `node scripts/serve-docs.mjs` → http://127.0.0.1:4100/2up/.
+- Redeploy after changes: `npm run build:pages`, commit `docs/`, push. GitHub Pages is configured to serve `/docs` from `main`.
 
 ## Project layout
 
@@ -91,9 +114,10 @@ Sign in with GitHub when prompted, approve access to the `2up` repo, and Render 
 │  ├─ screens/          Landing, Lobby, Countdown, GameScreen, Winner
 │  ├─ games/            QuizClash, DoodleDash, TapBattle, QuickDraw
 │  ├─ components/       VibeScene (three.js backdrop), TapOrb, DrawingBoard, VersusHeader, …
-│  ├─ lib/              socket, sound synth, haptics, prefs, celebrate, storage, hooks
+│  ├─ lib/              socket (Socket.IO / serverless switch), staticOnline (MQTT host-authoritative), sound synth, haptics, prefs, storage, hooks
 │  └─ styles.css        Full design system (no CSS framework)
-├─ scripts/             e2e + QA scripts (Playwright against system Chrome), icon generator
+├─ docs/                Built static site served by GitHub Pages
+├─ scripts/             e2e + sync + QA scripts (Playwright against system Chrome), build/serve pages, icons
 ├─ render.yaml          Free Render blueprint
 └─ package.json
 ```
@@ -105,8 +129,12 @@ Sign in with GitHub when prompted, approve access to the `2up` repo, and Render 
 | `npm run dev` | Vite + server with hot reload |
 | `npm run build` | Build web (`dist-web/`) and server (`server/dist/`) |
 | `npm start` | Serve production build from one port |
+| `npm run build:pages` | Build the static GitHub Pages version into `docs/` (serverless MQTT transport, base `/2up/`) |
 | `npm run typecheck` | Strict TypeScript check across shared/server/web |
 | `npm run test:e2e` | Full two-phone Playwright run (needs the server running and system Chrome) |
+| `npm run validate:shared` | Content + pure-logic integrity checks (quiz seeds, prompts, hints, fuzzy matching) |
+| `node scripts/doodle-sync-test.mjs` | Two touch phones draw & solve two rounds; checks stroke sync in both directions (supports `DROP_B_DRAW=1` to prove self-healing) |
+| `node scripts/serve-docs.mjs` | Preview the built `docs/` at http://127.0.0.1:4100/2up/ |
 
 ## Platform notes
 

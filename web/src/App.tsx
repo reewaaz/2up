@@ -84,9 +84,19 @@ export default function App() {
       setBooting(false);
     };
 
+    const onRoomClosed = () => {
+      sessionRef.current = null;
+      setSession(null);
+      saveSession(null);
+      setRoom(null);
+      setBooting(false);
+      showToast('The host closed the room.');
+    };
+
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('room:state', onState);
+    socket.on('room:closed', onRoomClosed);
 
     if (socket.connected) {
       setConnected(true);
@@ -99,6 +109,7 @@ export default function App() {
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off('room:state', onState);
+      socket.off('room:closed', onRoomClosed);
     };
   }, [showToast]);
 

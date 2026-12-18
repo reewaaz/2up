@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import type { Server } from 'socket.io';
 import {
   COUNTDOWN_MS,
@@ -30,6 +29,8 @@ import {
   pickQuizQuestions,
   sanitizeIcon,
   sanitizeName,
+  secureRandomInt,
+  secureRandomString,
   slotIndex,
   type ClientToServerEvents,
   type DoodleOption,
@@ -724,20 +725,20 @@ export class GameHub {
   }
 
   private generateCode(): string {
-    for (let attempt = 0; attempt < 100; attempt++) {
+    for (let attempt = 0; attempt < 500; attempt++) {
       let code = '';
       for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
-        code += ROOM_CODE_ALPHABET[crypto.randomInt(ROOM_CODE_ALPHABET.length)];
+        code += ROOM_CODE_ALPHABET[secureRandomInt(ROOM_CODE_ALPHABET.length)];
       }
       if (!this.rooms.has(code)) return code;
     }
-    return crypto.randomBytes(2).toString('hex').toUpperCase().slice(0, ROOM_CODE_LENGTH);
+    return 'P' + ROOM_CODE_ALPHABET[secureRandomInt(ROOM_CODE_ALPHABET.length)].repeat(ROOM_CODE_LENGTH - 1);
   }
 
   private newPlayer(slot: Slot, profile: Partial<ProfilePayload>, fallbackName: string): ServerPlayer {
     return {
       slot,
-      secret: crypto.randomBytes(18).toString('base64url'),
+      secret: secureRandomString(18),
       socketId: null,
       connected: true,
       name: sanitizeName(profile?.name, fallbackName),
@@ -993,7 +994,8 @@ export class GameHub {
 
     const other = room.players[slotIndex(otherSlot(slot))];
     if (other?.connected && other.socketId) {
-      this.io.to(other.socketId).volatile.emit('doodle:draw', clean);
+      // Reliable relay — no `volatile`, so strokes survive polling fallback and slow links.
+      this.io.to(other.socketId).emit('doodle:draw', clean);
     }
   }
 

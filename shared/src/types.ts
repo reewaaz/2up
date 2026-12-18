@@ -312,4 +312,6 @@ export interface ServerToClientEvents {
   'doodle:undo': (payload: { id: string }) => void;
   'doodle:clear': () => void;
   'doodle:sync': (payload: DoodleSyncPayload) => void;
+  /** Only used by the serverless online mode when the host ends the room. */
+  'room:closed': () => void;
 }
