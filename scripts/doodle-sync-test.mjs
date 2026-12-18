@@ -20,7 +20,10 @@ const browser = await chromium.launch({
 async function mk(tag) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'en-US' });
   const page = await ctx.newPage();
-  page.on('websocket', (ws) => log(`[${tag}] WS open`, ws.url().slice(0, 70)));
+  page.on('websocket', (ws) => {
+    log(`[${tag}] WS open`, ws.url().slice(0, 70));
+    ws.on('close', () => log(`[${tag}] WS CLOSE`, ws.url().slice(0, 70)));
+  });
   page.on('console', (m) => { if (m.type() === 'error') log(`[${tag}] console error`, m.text().slice(0, 140)); });
   page.on('pageerror', (e) => log(`[${tag}] pageerror`, e.message));
   return { ctx, page };
@@ -107,9 +110,12 @@ for (const roundLabel of ['round-1', 'round-2']) {
   let drawer = null;
   const t0 = Date.now();
   while (Date.now() - t0 < 12000) {
-    for (const role of [A, B]) {
+    for (const [tag, role] of [['A', A], ['B', B]]) {
       if ((await role.page.locator('.choose-card').count()) > 0) {
-        await role.page.locator('.choose-card').first().click().catch(() => {});
+        const tClick = Date.now();
+        await role.page.locator('.choose-card').first().click({ timeout: 5000 })
+          .then(() => log(`${roundLabel}: clicked choose on ${tag} in ${Date.now() - tClick}ms`))
+          .catch((err) => log(`${roundLabel}: choose click ${tag} FAILED after ${Date.now() - tClick}ms: ${String(err.message).split('\n')[0]}`));
         await sleep(250);
       }
     }
@@ -121,7 +127,23 @@ for (const roundLabel of ['round-1', 'round-2']) {
     }
     await sleep(120);
   }
-  if (!drawer) throw new Error('never reached draw phase for ' + roundLabel);
+  if (!drawer) {
+    for (const [tag, role] of [['A', A], ['B', B]]) {
+      const diag = await role.page.evaluate(() => ({
+        screen: [...document.querySelectorAll('.screen')].map((e) => e.className).join(' | '),
+        center: document.querySelector('.versus-center')?.textContent?.replace(/\s+/g, ' ').slice(0, 40) || null,
+        heading: document.querySelector('.doodle-h2')?.textContent || null,
+        choose: document.querySelectorAll('.choose-card').length,
+        reveal: !!document.querySelector('.reveal-card'),
+        canvas: !!document.querySelector('.draw-canvas'),
+        overlay: document.querySelector('.overlay-dim')?.textContent?.replace(/\s+/g, ' ').slice(0, 80) || null,
+        toast: document.querySelector('.toast')?.textContent || null,
+      }));
+      log(`STUCK ${tag}:`, JSON.stringify(diag));
+      await role.page.screenshot({ path: path.join(SHOTS, `doodle-stuck-${tag}.png`) }).catch(() => {});
+    }
+    throw new Error('never reached draw phase for ' + roundLabel);
+  }
   const guesser = drawer === A ? B : A;
   log(`${roundLabel}: drawer = ${drawer === A ? 'A (host)' : 'B (guest)'}`);
   await sleep(250);
