@@ -22,8 +22,8 @@
   --font-display: 'Bricolage Grotesque Variable', 'Bricolage Grotesque', 'Arial Black', sans-serif;
   --font-body: 'Space Grotesk Variable', 'Space Grotesk', system-ui, -apple-system, sans-serif;
   --font-mono: 'Space Mono', ui-monospace, 'SFMono-Regular', monospace;
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: min(env(safe-area-inset-top, 0px), 56px);
+  --safe-bottom: min(env(safe-area-inset-bottom, 0px), 34px);
 }
 
 *,
@@ -6246,30 +6246,35 @@ body {
   flex: 1;
   min-height: 0;
   justify-content: center;
-  gap: clamp(7px, 1.5vh, 14px);
-  padding: 4px 0 6px;
+  gap: clamp(6px, 1.2vh, 12px);
+  padding: 2px 0 6px;
   overflow: hidden;
 }
 
 .hero {
-  gap: clamp(4px, 0.9vh, 8px);
+  gap: clamp(3px, 0.7vh, 6px);
   padding-top: 0;
 }
 
+.hero > .sticker {
+  padding: 5px 10px;
+  font-size: 10px;
+}
+
 .hero-title {
-  gap: 4px;
-  margin-top: 2px;
-  font-size: clamp(40px, 11.8vw, 68px);
+  gap: 3px;
+  margin-top: 0;
+  font-size: clamp(34px, 10.6vw, 58px);
 }
 
 .hero-sub {
-  max-width: 340px;
-  font-size: clamp(12.5px, 3.7vw, 14.5px);
-  line-height: 1.35;
+  max-width: 332px;
+  font-size: clamp(12px, 3.5vw, 13.5px);
+  line-height: 1.34;
 }
 
 .hero-games {
-  gap: 5px;
+  gap: 4px;
   margin-top: 0;
 }
 
@@ -6280,21 +6285,21 @@ body {
 }
 
 .entry-card {
-  gap: 6px;
-  padding: 12px 14px 6px;
-  border-radius: 24px;
-  box-shadow: 5px 5px 0 var(--ink);
+  gap: 5px;
+  padding: 11px 13px 6px;
+  border-radius: 22px;
+  box-shadow: 4px 4px 0 var(--ink);
 }
 
 .entry-card .field-label {
-  font-size: 9px;
-  letter-spacing: 0.09em;
+  font-size: 8.5px;
+  letter-spacing: 0.08em;
 }
 
 .entry-card .text-input {
-  height: 44px;
-  border-radius: 13px;
-  font-size: 16px;
+  height: 42px;
+  border-radius: 12px;
+  font-size: 15.5px;
 }
 
 .entry-card .icon-grid {
@@ -6302,15 +6307,15 @@ body {
 }
 
 .entry-card .icon-pick {
-  height: 34px;
+  height: 32px;
   border-radius: 10px;
-  font-size: 18px;
+  font-size: 17px;
 }
 
 .entry-card .btn-lg {
-  padding: 12px 16px;
-  border-radius: 17px;
-  font-size: 18px;
+  padding: 11px 14px;
+  border-radius: 16px;
+  font-size: 17px;
   box-shadow: 4px 4px 0 var(--ink);
 }
 
@@ -6320,18 +6325,18 @@ body {
 }
 
 .entry-card .code-input {
-  height: 44px;
-  border-radius: 13px;
-  font-size: 20px;
+  height: 42px;
+  border-radius: 12px;
+  font-size: 19px;
 }
 
 .entry-card .or-row {
   margin-top: 0;
-  font-size: 9px;
+  font-size: 8.5px;
 }
 
 .entry-card .form-error-slot {
-  min-height: 16px;
+  min-height: 14px;
   padding-bottom: 0;
 }
 
@@ -6347,76 +6352,150 @@ body {
 }
 
 .btn-solo-glyph {
-  font-size: 19px;
+  font-size: 18px;
   line-height: 1;
 }
 
 .btn-solo-note {
   font-family: var(--font-mono);
   font-weight: 700;
-  font-size: 9px;
+  font-size: 8.5px;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   opacity: 0.68;
 }
 
 .landing-screen .marquee {
-  padding: 6px 0;
-  margin-bottom: calc(8px + var(--safe-bottom));
+  padding: 5px 0;
+  margin-bottom: calc(6px + var(--safe-bottom));
 }
 
 .landing-screen .marquee-track span {
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .landing-screen .topbar {
-  min-height: 48px;
-  padding-top: calc(10px + var(--safe-top));
+  min-height: 44px;
+  padding-top: calc(8px + var(--safe-top));
   padding-bottom: 4px;
 }
 
-@media (max-height: 720px) {
+.landing-screen .topbar .logo {
+  font-size: 27px;
+}
+
+.landing-screen .topbar .icon-btn {
+  width: 38px;
+  height: 38px;
+}
+
+/* Short phones + in-app browsers with chrome: drop the decorative chips and tighten the card. */
+@media (max-height: 800px) {
   .landing-main {
-    gap: 6px;
-    padding-top: 2px;
+    gap: 5px;
+    padding: 1px 0 4px;
   }
 
   .hero-games {
     display: none;
   }
 
+  .hero > .sticker {
+    padding: 4px 9px;
+    font-size: 9.5px;
+  }
+
   .hero-title {
-    font-size: clamp(34px, 10.4vw, 52px);
+    font-size: clamp(31px, 9.6vw, 46px);
   }
 
   .hero-sub {
-    font-size: 12px;
-    max-width: 320px;
+    font-size: 11.5px;
+    line-height: 1.3;
+    max-width: 310px;
   }
 
   .entry-card {
-    gap: 5px;
-    padding: 10px 12px 4px;
+    gap: 4px;
+    padding: 8px 11px 3px;
+    border-radius: 20px;
+    box-shadow: 3px 3px 0 var(--ink);
+  }
+
+  .entry-card .field-label {
+    font-size: 8px;
+  }
+
+  .entry-card .icon-grid {
+    gap: 4px;
   }
 
   .entry-card .icon-pick {
-    height: 30px;
-    font-size: 16px;
+    height: 28px;
+    border-radius: 9px;
+    font-size: 15px;
   }
 
   .entry-card .text-input,
   .entry-card .code-input {
-    height: 40px;
+    height: 37px;
+    border-radius: 11px;
+    font-size: 15px;
+  }
+
+  .entry-card .code-input {
+    font-size: 18px;
   }
 
   .entry-card .btn-lg {
-    padding: 11px 14px;
-    font-size: 16.5px;
+    padding: 9px 13px;
+    border-radius: 14px;
+    font-size: 15px;
+    box-shadow: 3px 3px 0 var(--ink);
+  }
+
+  .btn-solo-glyph {
+    font-size: 16px;
+  }
+
+  .btn-solo-note {
+    font-size: 8px;
+  }
+
+  .entry-card .or-row {
+    font-size: 8px;
+  }
+
+  .entry-card .form-error-slot {
+    min-height: 12px;
+  }
+
+  .form-error {
+    font-size: 11px;
   }
 
   .landing-screen .marquee {
-    padding: 5px 0;
-    margin-bottom: calc(5px + var(--safe-bottom));
+    padding: 4px 0;
+    margin-bottom: calc(4px + var(--safe-bottom));
+  }
+
+  .landing-screen .marquee-track span {
+    font-size: 11px;
+  }
+
+  .landing-screen .topbar {
+    min-height: 40px;
+    padding-top: calc(6px + var(--safe-top));
+    padding-bottom: 3px;
+  }
+
+  .landing-screen .topbar .logo {
+    font-size: 24px;
+  }
+
+  .landing-screen .topbar .icon-btn {
+    width: 36px;
+    height: 36px;
   }
 }
 

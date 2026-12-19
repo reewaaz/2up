@@ -7,6 +7,20 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import { unlockAudio } from './lib/sound';
 import { markUserGesture } from './lib/haptics';
+import { applySafeAreaFix } from './lib/safeArea';
+
+// Clamp bogus env(safe-area-inset-*) values from edge-to-edge in-app shells before first paint.
+applySafeAreaFix();
+let safeAreaRaf = 0;
+window.addEventListener(
+  'resize',
+  () => {
+    cancelAnimationFrame(safeAreaRaf);
+    safeAreaRaf = requestAnimationFrame(applySafeAreaFix);
+  },
+  { passive: true },
+);
+window.addEventListener('orientationchange', () => window.setTimeout(applySafeAreaFix, 120));
 
 // Browsers only allow audio/vibration after a user gesture — arm both on first touch/key.
 function armOnFirstGesture() {

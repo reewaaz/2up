@@ -69,6 +69,55 @@ async function assertNoPageScroll(page, label) {
   );
 }
 
+/* Safe-area sanity: some edge-to-edge in-app browsers report absurd env(safe-area-inset-*) values. */
+{
+  const N = await mk('SAFE', 360, 760);
+  const cdp = await N.ctx.newCDPSession(N.page);
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 170, bottom: 90, left: 0, right: 0 } });
+  await N.page.goto(BASE, { waitUntil: 'domcontentloaded' });
+  await N.page.waitForSelector('.settings .icon-btn', { timeout: 45000 });
+  await sleep(600);
+  const bogus = await N.page.evaluate(() => {
+    const rect = (sel) => document.querySelector(sel)?.getBoundingClientRect();
+    return {
+      rawTop: getComputedStyle(document.documentElement).getPropertyValue('--safe-top').trim(),
+      rawBottom: getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom').trim(),
+      logoTop: Math.round(rect('.logo')?.top ?? -1),
+      topbarH: Math.round(rect('.topbar')?.height ?? -1),
+      entryBottom: Math.round(rect('.entry-card')?.bottom ?? 9999),
+      innerH: window.innerHeight,
+      docH: document.documentElement.scrollHeight,
+    };
+  });
+  log('bogus safe-area clamped:', bogus);
+  assert(
+    parseFloat(bogus.rawTop) <= 12 && parseFloat(bogus.rawBottom) <= 8 && bogus.logoTop <= 40 && bogus.topbarH <= 66,
+    'oversized safe-area inset is clamped so header stays at the top',
+  );
+  assert(bogus.entryBottom <= bogus.innerH && bogus.docH <= bogus.innerH + 1, 'landing fits with clamped inset');
+  await shot(N.page, 'v4-safe-clamped.png');
+
+  // Real notched-phone insets are preserved so the status bar is still cleared.
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 47, bottom: 20, left: 0, right: 0 } });
+  await N.page.reload({ waitUntil: 'domcontentloaded' });
+  await N.page.waitForSelector('.settings .icon-btn', { timeout: 45000 });
+  await sleep(600);
+  const legit = await N.page.evaluate(() => {
+    const rect = (sel) => document.querySelector(sel)?.getBoundingClientRect();
+    return {
+      varTop: getComputedStyle(document.documentElement).getPropertyValue('--safe-top').trim(),
+      logoTop: Math.round(rect('.logo')?.top ?? -1),
+      entryBottom: Math.round(rect('.entry-card')?.bottom ?? 9999),
+      innerH: window.innerHeight,
+      docH: document.documentElement.scrollHeight,
+    };
+  });
+  log('legit notch safe-area kept:', legit);
+  assert(Math.abs(parseFloat(legit.varTop) - 47) <= 1 && legit.logoTop >= 40, 'legit notch inset is preserved');
+  assert(legit.entryBottom <= legit.innerH && legit.docH <= legit.innerH + 1, 'landing still fits with a real notch');
+  await N.ctx.close();
+}
+
 /* ====================================================================== */
 /* 0. Small-phone non-scroll sanity (landing + lobby @ 360×640)           */
 /* ====================================================================== */
@@ -510,11 +559,17 @@ await shot(A.page, 'v4-merge-duo-start.png');
 
 await A.page.locator('.lobby-leave').click();
 await A.page.waitForSelector('.landing-screen', { timeout: 9000 });
-await B.page.waitForSelector('.lobby-screen', { timeout: 9000 }).catch(() => {});
-if (await B.page.locator('.lobby-leave').count()) {
+// Static host leaving closes the room → guest lands automatically.
+// On the Node server the guest is promoted to host in the lobby → they leave too.
+const bLanded = await B.page
+  .waitForSelector('.landing-screen', { timeout: 4000 })
+  .then(() => true)
+  .catch(() => false);
+if (!bLanded) {
+  await B.page.waitForSelector('.lobby-screen', { timeout: 6000 });
   await B.page.locator('.lobby-leave').click();
+  await B.page.waitForSelector('.landing-screen', { timeout: 9000 });
 }
-await B.page.waitForSelector('.landing-screen', { timeout: 9000 });
 await sleep(450);
 log('left duo room; both on landing');
 
