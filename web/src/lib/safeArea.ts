@@ -53,7 +53,12 @@ export function measureAppHeight(): number {
 export function applyViewportHeight(): void {
   if (typeof document === 'undefined') return;
   const h = measureAppHeight();
-  if (h > 0) document.documentElement.style.setProperty('--app-height', `${h}px`);
+  if (h <= 0) return;
+  const root = document.documentElement;
+  root.style.setProperty('--app-height', `${h}px`);
+  // Height media queries use the CSS viewport, which in some in-app browsers is
+  // taller than the visible webview. Drive compaction from the measured height too.
+  root.classList.toggle('vp-compact', h <= 820);
 }
 
 /** Reads the raw env() insets once and writes sanitized values to :root. */

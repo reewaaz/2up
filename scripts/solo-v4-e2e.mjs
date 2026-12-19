@@ -97,6 +97,22 @@ async function assertNoPageScroll(page, label) {
   assert(bogus.entryBottom <= bogus.innerH && bogus.docH <= bogus.innerH + 1, 'landing fits with clamped inset');
   await shot(N.page, 'v4-safe-clamped.png');
 
+  const topLayout = await N.page.evaluate(() => {
+    const tb = document.querySelector('.landing-screen .topbar')?.getBoundingClientRect();
+    const hero = document.querySelector('.hero')?.getBoundingClientRect();
+    return {
+      compact: document.documentElement.classList.contains('vp-compact'),
+      chips: getComputedStyle(document.querySelector('.hero-games')).display,
+      gap: Math.round((hero?.top ?? 0) - (tb?.bottom ?? 0)),
+      entryBottom: Math.round(document.querySelector('.entry-card')?.getBoundingClientRect().bottom ?? 0),
+      innerH: window.innerHeight,
+    };
+  });
+  log('top layout (360x760):', topLayout);
+  assert(topLayout.compact && topLayout.chips === 'none', 'JS height class compacts short visible viewports');
+  assert(topLayout.gap >= -2 && topLayout.gap <= 16, `hero sits directly under the topbar (gap ${topLayout.gap})`);
+  assert(topLayout.entryBottom <= topLayout.innerH, 'entry card fully on screen');
+
   // Real notched-phone insets are preserved so the status bar is still cleared.
   await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 47, bottom: 20, left: 0, right: 0 } });
   await N.page.reload({ waitUntil: 'domcontentloaded' });
