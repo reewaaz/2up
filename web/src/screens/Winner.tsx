@@ -66,6 +66,9 @@ export function Winner({ room, onRematch, onChangeGame, onLeave }: WinnerProps) 
       ? 'Certified fresh. Talk your talk — you earned it.'
       : `${opp?.name ?? 'Your rival'} got you this time. Rematch?`;
 
+  const champSlot = gameover.series[0] >= 3 ? 1 : gameover.series[1] >= 3 ? 2 : null;
+  const champion = champSlot ? room.players.find((p) => p.slot === champSlot) : undefined;
+
   return (
     <div className="screen winner-screen">
       <header className="topbar topbar-dark">
@@ -139,6 +142,18 @@ export function Winner({ room, onRematch, onChangeGame, onLeave }: WinnerProps) 
             <b>{p2?.name ?? 'P2'}</b>
           </span>
         </div>
+        {champion && (
+          <motion.div
+            className="series-champion"
+            initial={{ opacity: 0, y: 8, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ delay: 0.35, type: 'spring', stiffness: 340, damping: 18 }}
+          >
+            <span className="series-champion-crown">👑</span>{' '}
+            {champSlot === youSlot ? 'You lead' : `${champion.name} leads`} the series{' '}
+            {gameover.series[0]} — {gameover.series[1]}
+          </motion.div>
+        )}
 
         <section className="winner-actions">
           <button

@@ -1,4 +1,22 @@
-import { QUIZ_SEEDS, DOODLE_PROMPTS, hintPattern, isGuessCorrect, levenshtein, pickQuizQuestions, pickDoodleOptions } from '../shared/src/index.ts';
+import {
+  DOODLE_PROMPTS,
+  MIND_PROMPTS,
+  QUIZ_SEEDS,
+  GAMES,
+  ECHO_TARGET_WINS,
+  GRID_SIZE,
+  GRID_TARGET_WINS,
+  GRID_WIN_LENGTH,
+  RPS_TARGET_WINS,
+  hintPattern,
+  isGuessCorrect,
+  levenshtein,
+  pickDoodleOptions,
+  pickMindPrompts,
+  pickQuizQuestions,
+  secureRandomInt,
+  secureRandomString,
+} from '../shared/src/index.ts';
 
 let problems = 0;
 const check = (cond, msg) => { if (!cond) { problems++; console.error('FAIL:', msg); } };
@@ -54,7 +72,44 @@ for (let i = 0; i < 50; i++) {
   check(opts.length === 3 && opts[0].points === 1 && opts[1].points === 2 && opts[2].points === 3, 'doodle options tiers');
 }
 
-console.log(`Quiz seeds: ${QUIZ_SEEDS.length} | Doodle prompts: ${DOODLE_PROMPTS.length} (easy ${tiers[1]}, medium ${tiers[2]}, hard ${tiers[3]})`);
+console.log(
+  `Quiz seeds: ${QUIZ_SEEDS.length} | Doodle prompts: ${DOODLE_PROMPTS.length} (easy ${tiers[1]}, medium ${tiers[2]}, hard ${tiers[3]}) | Mind prompts: ${MIND_PROMPTS.length} | Games: ${GAMES.length}`,
+);
 console.log(`Sample patterns: ${hintPattern('pizza', 0)} | ${hintPattern('pizza', 1)} | ${hintPattern('hot air balloon', 2)}`);
+
+// Mind Match data integrity
+const mSeen = new Set();
+for (const p of MIND_PROMPTS) {
+  check(p.options.length === 4, 'mind 4 options: ' + p.prompt);
+  check(new Set(p.options.map((o) => o.toLowerCase())).size === 4, 'mind unique options: ' + p.prompt);
+  check(p.options.every((o) => typeof o === 'string' && o.trim().length > 0), 'mind non-empty option: ' + p.prompt);
+  check(!mSeen.has(p.prompt), 'duplicate mind prompt: ' + p.prompt);
+  mSeen.add(p.prompt);
+  check(p.tag.length > 0 && p.tag === p.tag.toUpperCase(), 'mind tag uppercase: ' + p.prompt);
+}
+check(MIND_PROMPTS.length >= 40, 'mind prompt pool: ' + MIND_PROMPTS.length);
+for (let i = 0; i < 20; i++) {
+  const picked = pickMindPrompts(8);
+  check(picked.length === 8 && new Set(picked.map((p) => p.prompt)).size === 8, 'mind pick 8 unique');
+  check(picked.every((p) => p.options.length === 4), 'mind picked options');
+}
+
+// Catalog sanity: every advertised game has unique id + copy
+check(GAMES.length === 8, 'GAMES has 8 entries');
+check(new Set(GAMES.map((g) => g.id)).size === GAMES.length, 'unique game ids');
+check(GAMES.every((g) => g.title && g.tag && g.blurb && g.icon), 'game meta complete');
+
+// Web Crypto helpers used by the browser-hosted engine
+const rndValues = Array.from({ length: 300 }, () => secureRandomInt(32));
+check(rndValues.every((n) => Number.isInteger(n) && n >= 0 && n < 32), 'secureRandomInt range');
+check(new Set(rndValues).size > 15, 'secureRandomInt variety');
+const tok = secureRandomString(18);
+check(tok.length >= 20 && /^[A-Za-z0-9_-]+$/.test(tok), 'secureRandomString url-safe: ' + tok);
+check(secureRandomString(18) !== tok, 'secureRandomString unique');
+
+// Win targets & board dimensions
+check(ECHO_TARGET_WINS === 3 && GRID_TARGET_WINS === 2 && RPS_TARGET_WINS === 3, 'win targets');
+check(GRID_SIZE * GRID_SIZE === 16 && GRID_WIN_LENGTH === 3, 'grid dimensions');
+
 console.log(problems ? `${problems} PROBLEM(S)` : 'ALL SHARED LOGIC CHECKS PASSED');
 process.exit(problems ? 1 : 0);

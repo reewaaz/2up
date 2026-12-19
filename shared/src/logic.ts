@@ -1,4 +1,5 @@
 import { DOODLE_PROMPTS } from './doodle-data.ts';
+import { MIND_PROMPTS } from './mind-data.ts';
 import { QUIZ_SEEDS } from './quiz-data.ts';
 import {
   DOODLE_HINT_1_MS,
@@ -56,6 +57,28 @@ export function pickDoodleOptions(): DoodleOption[] {
       points: difficulty,
     };
   });
+}
+
+/* ------------------------------------------------------------------ */
+/* Mind Match prompts                                                   */
+/* ------------------------------------------------------------------ */
+
+export interface MindPrompt {
+  id: string;
+  tag: string;
+  prompt: string;
+  options: string[];
+}
+
+export function pickMindPrompts(count: number): MindPrompt[] {
+  return shuffle(MIND_PROMPTS)
+    .slice(0, count)
+    .map((seed, i) => ({
+      id: `mind-${i}-${seed.tag}`,
+      tag: seed.tag,
+      prompt: seed.prompt,
+      options: [...seed.options],
+    }));
 }
 
 /* ------------------------------------------------------------------ */

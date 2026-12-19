@@ -88,6 +88,15 @@ export function Lobby({ room, onSetGame, onReady, onLeave, notify }: LobbyProps)
   const canReady = both && Boolean(selected) && Boolean(opponent?.connected);
   const hasSeries = room.series[0] + room.series[1] > 0;
 
+  const pickRandomGame = () => {
+    if (!isHost) return;
+    const pool = GAMES.filter((g) => g.id !== selected);
+    const pick = pool[Math.floor(Math.random() * pool.length)] ?? GAMES[0];
+    sfx.select();
+    haptics.select();
+    onSetGame(pick.id);
+  };
+
   let hint: string | null = null;
   if (!both) hint = 'Waiting for your rival to join — share the code above.';
   else if (!selected) hint = isHost ? 'Pick a game above to unlock lock-in.' : 'Waiting for the host to pick a game.';
@@ -172,13 +181,13 @@ export function Lobby({ room, onSetGame, onReady, onLeave, notify }: LobbyProps)
         <section className="picker">
           <div className="section-head">
             <h2>PICK YOUR POISON</h2>
-            <span className="section-hint">
-              {isHost
-                ? both
-                  ? 'Tap to select'
-                  : 'You pick'
-                : `${opponent?.name ?? 'The host'} picks`}
-            </span>
+            {isHost ? (
+              <button type="button" className="random-btn" onClick={pickRandomGame}>
+                🎲 SURPRISE ME
+              </button>
+            ) : (
+              <span className="section-hint">{`${opponent?.name ?? 'Host'} picks from ${GAMES.length} games`}</span>
+            )}
           </div>
           <div className="game-grid">
             {GAMES.map((g) => {

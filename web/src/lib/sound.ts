@@ -68,6 +68,17 @@ export const sfx = {
   select(): void {
     tone({ freq: 620, to: 880, dur: 0.08, gain: 0.07 });
   },
+  pad(index: number, strong = false): void {
+    const notes = [392, 523.25, 659.25, 783.99];
+    const freq = notes[Math.max(0, Math.min(3, index))] ?? 440;
+    if (strong) {
+      tone({ freq, dur: 0.3, gain: 0.095, type: 'triangle' });
+      tone({ freq: freq / 2, dur: 0.28, gain: 0.04, type: 'sine' });
+    } else {
+      tone({ freq, dur: 0.14, gain: 0.065, type: 'triangle' });
+      tone({ freq: freq / 2, dur: 0.1, gain: 0.022, type: 'sine' });
+    }
+  },
   tap(): void {
     const now = performance.now();
     if (now - lastTapSound < 45) return;

@@ -2,14 +2,20 @@
 
 Head-to-head party games for two people on two phones. Share a link or a 4-letter room code, lock in, and settle it.
 
-**Four games, one session rivalry:**
+**Eight games, one session rivalry:**
 
 | Game | What happens |
 | --- | --- |
 | 🧠 **Quiz Clash** | 8 speed-trivia rounds from 121 general-knowledge questions. Same question on both phones, +100 for correct, up to +50 speed bonus, +50 streak bonus at 3+. |
-| ✏️ **Doodle Dash** | 6 alternating draw-and-guess rounds from 120 prompts (easy / medium / hard). Live stroke streaming, progressive letter hints, fuzzy guess matching. |
+| ✏️ **Doodle Dash** | 6 alternating draw-and-guess rounds from 120 prompts (easy / medium / hard). Live stroke streaming, progressive letter hints, fuzzy guess matching, self-healing sync. |
 | ⚡ **Tap Battle** | Best-of-3 tap frenzy. A live tug-of-war backdrop, a 3D orb that squashes on every tap, and haptic buzzes. |
 | 💥 **Quick Draw** | First to 5. Wait for green, tap first, don't false-start. Tracks reaction times in milliseconds. |
+| 🔮 **Mind Match** | 8 alternating-reader rounds from 40 preference prompts. Picker secretly picks a fave (or lies); Reader predicts it. Read = +120 for Reader, fooled = +80 for Picker. |
+| 🌈 **Color Echo** | Simon-style memory race, first to 3. Watch a glowing 4-pad sequence with musical notes, repeat it before your rival; lengths grow 3 → 4 → 5… Wrong pad = out for the round. |
+| 🧩 **Grid Grab** | Turn-based 4×4 connect-3 duel, first to 2 rounds. Claim a tile per turn (9-second shot clock), line up three in a row; board-full/timeout falls back to tile count. |
+| ✊ **Showdown** | Rock-paper-scissors, first to 3. Pick a hand before the 6-second timer, slam-in reveal, ties replay, AFK gives the round away. |
+
+Plus: **🎲 Surprise Me** random game picker for the host, a **series leader crown** on the winner screen once someone leads by 3+ wins, QR/link invites, rematch voting, pause-on-drop reconnect and a live "SERIES" tally across rematches and game swaps.
 
 Built for phones: portrait-first, safe-area aware, installable PWA, synthesized WebAudio sound, `navigator.vibrate` haptics, and a Three.js backdrop of glossy floating shapes. Scores persist across rematches and game swaps in a room ("SERIES · Alex 2 — 1 Sam").
 
@@ -101,18 +107,19 @@ Built with `npm run build:pages` into `docs/` (`VITE_STATIC_ONLINE=1`, base `/2u
 
 ```
 2up/
-├─ shared/src/          Game types, socket protocol, constants, quiz + doodle content, pure logic
+├─ shared/src/          Game types, socket protocol, constants, quiz + doodle + mind content, pure logic
 │  ├─ types.ts
-│  ├─ logic.ts          scoring helpers, fuzzy guess matching, hint patterns, quiz shuffling
+│  ├─ logic.ts          scoring helpers, fuzzy guess matching, hint patterns, prompt/quiz pickers
 │  ├─ quiz-data.ts      121 trivia seeds across 8 categories
-│  └─ doodle-data.ts    120 drawable prompts across 3 difficulty tiers
+│  ├─ doodle-data.ts    120 drawable prompts across 3 difficulty tiers
+│  └─ mind-data.ts      40 preference prompts with 4 options each
 ├─ server/src/
 │  ├─ room.ts           In-memory rooms, authoritative game state machines, paused tick loop
 │  └─ index.ts          Express static host + Socket.IO wiring + /healthz
 ├─ web/src/
 │  ├─ App.tsx           Socket lifecycle, session rejoin, screen switching, backdrops
 │  ├─ screens/          Landing, Lobby, Countdown, GameScreen, Winner
-│  ├─ games/            QuizClash, DoodleDash, TapBattle, QuickDraw
+│  ├─ games/            QuizClash, DoodleDash, TapBattle, QuickDraw, MindMatch, ColorEcho, GridGrab, Showdown
 │  ├─ components/       VibeScene (three.js backdrop), TapOrb, DrawingBoard, VersusHeader, …
 │  ├─ lib/              socket (Socket.IO / serverless switch), staticOnline (MQTT host-authoritative), sound synth, haptics, prefs, storage, hooks
 │  └─ styles.css        Full design system (no CSS framework)
@@ -132,7 +139,8 @@ Built with `npm run build:pages` into `docs/` (`VITE_STATIC_ONLINE=1`, base `/2u
 | `npm run build:pages` | Build the static GitHub Pages version into `docs/` (serverless MQTT transport, base `/2up/`) |
 | `npm run typecheck` | Strict TypeScript check across shared/server/web |
 | `npm run test:e2e` | Full two-phone Playwright run (needs the server running and system Chrome) |
-| `npm run validate:shared` | Content + pure-logic integrity checks (quiz seeds, prompts, hints, fuzzy matching) |
+| `npm run test:new-games` | Drives the four arcade additions end-to-end (Surprise Me, Mind Match, Color Echo, Grid Grab, Showdown, series crown) |
+| `npm run validate:shared` | Content + pure-logic integrity checks (quiz/doodle/mind pools, hints, fuzzy matching, catalog, Web Crypto helpers) |
 | `node scripts/doodle-sync-test.mjs` | Two touch phones draw & solve two rounds; checks stroke sync in both directions (supports `DROP_B_DRAW=1` to prove self-healing) |
 | `node scripts/serve-docs.mjs` | Preview the built `docs/` at http://127.0.0.1:4100/2up/ |
 

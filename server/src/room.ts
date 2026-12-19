@@ -5,7 +5,25 @@ import {
   DOODLE_DRAW_MS,
   DOODLE_REVEAL_MS,
   DOODLE_TOTAL_ROUNDS,
+  ECHO_GAP_MS,
+  ECHO_MAX_LEVEL,
+  ECHO_ON_MS,
+  ECHO_PADS,
+  ECHO_RESULT_MS,
+  ECHO_START_LEVEL,
+  ECHO_TARGET_WINS,
   GAMES,
+  GRID_RESULT_MS,
+  GRID_ROUND_MS,
+  GRID_SIZE,
+  GRID_TARGET_WINS,
+  GRID_TURN_MS,
+  GRID_WIN_LENGTH,
+  MIND_FOOL_POINTS,
+  MIND_READ_POINTS,
+  MIND_REVEAL_MS,
+  MIND_ROUND_MS,
+  MIND_TOTAL_ROUNDS,
   QD_RESULT_MS,
   QD_TARGET_POINTS,
   QD_TIMEOUT_MS,
@@ -15,6 +33,10 @@ import {
   RECONNECT_GRACE_MS,
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
+  RPS_CHOICES,
+  RPS_REVEAL_MS,
+  RPS_ROUND_MS,
+  RPS_TARGET_WINS,
   TAP_READY_MS,
   TAP_RESULT_MS,
   TAP_ROUND_MS,
@@ -26,6 +48,7 @@ import {
   isGuessCorrect,
   otherSlot,
   pickDoodleOptions,
+  pickMindPrompts,
   pickQuizQuestions,
   sanitizeIcon,
   sanitizeName,
@@ -38,26 +61,37 @@ import {
   type DoodleSyncPayload,
   type DrawChunk,
   type DrawStroke,
+  type EchoReason,
   type GameAction,
   type GameId,
   type GuessBubble,
+  type MindPromptOption,
   type ProfilePayload,
   type PublicDoodleState,
+  type PublicEchoResult,
+  type PublicEchoState,
   type PublicGameOver,
   type PublicGameState,
+  type PublicGridResult,
+  type PublicGridState,
+  type PublicMindReveal,
+  type PublicMindState,
   type PublicPlayer,
   type PublicQuickDrawState,
   type PublicQuizState,
   type PublicRoom,
+  type PublicRpsResult,
+  type PublicRpsState,
   type PublicTapState,
   type QuickDrawReason,
   type QuizReveal,
   type QuizRevealResult,
   type RoomPhase,
+  type RpsChoice,
   type ServerToClientEvents,
   type Slot,
 } from '../../shared/src/index.ts';
-import type { QuizQuestion } from '../../shared/src/logic.ts';
+import type { MindPrompt, QuizQuestion } from '../../shared/src/logic.ts';
 
 type IO = Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
 
@@ -143,7 +177,70 @@ interface QuickDrawInternal {
   reactions: [number[], number[]];
 }
 
-type InternalGame = QuizInternal | DoodleInternal | TapInternal | QuickDrawInternal;
+interface MindInternal {
+  gameId: 'mind';
+  round: number;
+  phase: 'question' | 'reveal';
+  remainingMs: number;
+  prompts: MindPrompt[];
+  pickerSlot: Slot;
+  readerSlot: Slot;
+  pickerChoice: number | null;
+  readerGuess: number | null;
+  reveal: PublicMindReveal | null;
+  scores: [number, number];
+  reads: [number, number];
+}
+
+interface EchoInternal {
+  gameId: 'echo';
+  phase: 'show' | 'input' | 'result';
+  level: number;
+  remainingMs: number;
+  sequence: number[];
+  shown: number;
+  litPad: number | null;
+  entered: [number, number];
+  failed: [boolean, boolean];
+  roundsWon: [number, number];
+  clears: [number, number];
+  result: PublicEchoResult | null;
+}
+
+interface GridInternal {
+  gameId: 'grid';
+  phase: 'play' | 'result';
+  cells: number[];
+  counts: [number, number];
+  totals: [number, number];
+  roundsWon: [number, number];
+  roundIndex: number;
+  turnSlot: Slot;
+  turnRemainingMs: number;
+  roundRemainingMs: number;
+  resultRemainingMs: number;
+  result: PublicGridResult | null;
+}
+
+interface RpsInternal {
+  gameId: 'rps';
+  phase: 'choose' | 'reveal';
+  remainingMs: number;
+  roundNumber: number;
+  choices: [RpsChoice | null, RpsChoice | null];
+  roundsWon: [number, number];
+  result: PublicRpsResult | null;
+}
+
+type InternalGame =
+  | QuizInternal
+  | DoodleInternal
+  | TapInternal
+  | QuickDrawInternal
+  | MindInternal
+  | EchoInternal
+  | GridInternal
+  | RpsInternal;
 
 interface GameOverInternal {
   gameId: GameId;
@@ -700,6 +797,535 @@ function buildQuickDrawPublic(g: QuickDrawInternal): PublicQuickDrawState {
 }
 
 /* ------------------------------------------------------------------ */
+/* Mind Match                                                           */
+/* ------------------------------------------------------------------ */
+
+function mindPickerForRound(round: number): Slot {
+  return round % 2 === 0 ? 1 : 2;
+}
+
+function createMindGame(): MindInternal {
+  const prompts = pickMindPrompts(MIND_TOTAL_ROUNDS);
+  const pickerSlot = mindPickerForRound(0);
+  return {
+    gameId: 'mind',
+    round: 0,
+    phase: 'question',
+    remainingMs: MIND_ROUND_MS,
+    prompts,
+    pickerSlot,
+    readerSlot: otherSlot(pickerSlot),
+    pickerChoice: null,
+    readerGuess: null,
+    reveal: null,
+    scores: [0, 0],
+    reads: [0, 0],
+  };
+}
+
+function finishMindRound(room: Room, g: MindInternal): void {
+  const pickerChoice = g.pickerChoice;
+  const readerGuess = g.readerGuess;
+  const correct = pickerChoice !== null && readerGuess !== null && pickerChoice === readerGuess;
+  let winnerSlot: Slot | null = null;
+  let earned = 0;
+  if (pickerChoice !== null) {
+    if (correct) {
+      winnerSlot = g.readerSlot;
+      earned = MIND_READ_POINTS;
+      g.scores[slotIndex(g.readerSlot)] += earned;
+      g.reads[slotIndex(g.readerSlot)] += 1;
+    } else {
+      winnerSlot = g.pickerSlot;
+      earned = MIND_FOOL_POINTS;
+      g.scores[slotIndex(g.pickerSlot)] += earned;
+    }
+  }
+  g.reveal = {
+    pickerSlot: g.pickerSlot,
+    readerSlot: g.readerSlot,
+    pickerChoice,
+    readerGuess,
+    correct,
+    winnerSlot,
+    earned,
+  };
+  g.phase = 'reveal';
+  g.remainingMs = MIND_REVEAL_MS;
+  room.dirty = true;
+}
+
+function submitMindAnswer(room: Room, g: MindInternal, slot: Slot, option: number): void {
+  if (g.phase !== 'question') return;
+  const prompt = g.prompts[g.round];
+  if (!Number.isInteger(option) || option < 0 || option >= prompt.options.length) return;
+  if (slot === g.pickerSlot) {
+    if (g.pickerChoice !== null) return;
+    g.pickerChoice = option;
+  } else if (slot === g.readerSlot) {
+    if (g.readerGuess !== null) return;
+    g.readerGuess = option;
+  } else {
+    return;
+  }
+  if (g.pickerChoice !== null && g.readerGuess !== null) finishMindRound(room, g);
+  room.dirty = true;
+}
+
+function tickMind(room: Room, g: MindInternal, dt: number): void {
+  g.remainingMs -= dt;
+  if (g.phase === 'question') {
+    if (g.remainingMs <= 0) finishMindRound(room, g);
+    return;
+  }
+  if (g.remainingMs <= 0) {
+    if (g.round + 1 >= MIND_TOTAL_ROUNDS) {
+      const roundsPlayed = MIND_TOTAL_ROUNDS / 2;
+      finishGame(
+        room,
+        winnerFromScores(g.scores),
+        [g.scores[0], g.scores[1]],
+        [`${g.reads[0]}/${roundsPlayed} reads`, `${g.reads[1]}/${roundsPlayed} reads`],
+      );
+    } else {
+      g.round += 1;
+      const pickerSlot = mindPickerForRound(g.round);
+      g.pickerSlot = pickerSlot;
+      g.readerSlot = otherSlot(pickerSlot);
+      g.phase = 'question';
+      g.remainingMs = MIND_ROUND_MS;
+      g.pickerChoice = null;
+      g.readerGuess = null;
+      g.reveal = null;
+      room.dirty = true;
+    }
+  }
+}
+
+function buildMindPublic(g: MindInternal, slot: Slot): PublicMindState {
+  const prompt = g.prompts[g.round];
+  const pickerAnswered = g.pickerChoice !== null;
+  const readerAnswered = g.readerGuess !== null;
+  return {
+    gameId: 'mind',
+    round: g.round,
+    totalRounds: MIND_TOTAL_ROUNDS,
+    phase: g.phase,
+    remainingMs: Math.max(0, Math.round(g.remainingMs)),
+    pickerSlot: g.pickerSlot,
+    readerSlot: g.readerSlot,
+    prompt: { tag: prompt.tag, prompt: prompt.prompt, options: prompt.options },
+    answered: g.pickerSlot === 1 ? [pickerAnswered, readerAnswered] : [readerAnswered, pickerAnswered],
+    yourChoice: slot === g.pickerSlot ? g.pickerChoice : g.readerGuess,
+    reveal: g.phase === 'reveal' ? g.reveal : null,
+    scores: [g.scores[0], g.scores[1]],
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Color Echo                                                           */
+/* ------------------------------------------------------------------ */
+
+function echoInputMs(level: number): number {
+  return 6000 + 900 * level;
+}
+
+function createEchoSequence(level: number): number[] {
+  const seq: number[] = [];
+  for (let i = 0; i < level; i++) {
+    let pad = secureRandomInt(ECHO_PADS);
+    if (i >= 2 && seq[i - 1] === pad && seq[i - 2] === pad) {
+      pad = (pad + 1 + secureRandomInt(ECHO_PADS - 1)) % ECHO_PADS;
+    }
+    seq.push(pad);
+  }
+  return seq;
+}
+
+function createEchoGame(): EchoInternal {
+  const sequence = createEchoSequence(ECHO_START_LEVEL);
+  return {
+    gameId: 'echo',
+    phase: 'show',
+    level: ECHO_START_LEVEL,
+    remainingMs: ECHO_ON_MS,
+    sequence,
+    shown: 1,
+    litPad: sequence[0],
+    entered: [0, 0],
+    failed: [false, false],
+    roundsWon: [0, 0],
+    clears: [0, 0],
+    result: null,
+  };
+}
+
+function beginEchoRound(room: Room, g: EchoInternal, level: number): void {
+  const sequence = createEchoSequence(level);
+  g.level = level;
+  g.sequence = sequence;
+  g.phase = 'show';
+  g.shown = 1;
+  g.litPad = sequence[0];
+  g.remainingMs = ECHO_ON_MS;
+  g.entered = [0, 0];
+  g.failed = [false, false];
+  g.result = null;
+  room.dirty = true;
+}
+
+function echoFinishRound(room: Room, g: EchoInternal, winnerSlot: Slot | null, reason: EchoReason): void {
+  if (winnerSlot) g.roundsWon[slotIndex(winnerSlot)] += 1;
+  g.result = { winnerSlot, tie: winnerSlot === null, reason, level: g.level };
+  g.phase = 'result';
+  g.remainingMs = ECHO_RESULT_MS;
+  g.litPad = null;
+  room.dirty = true;
+}
+
+function resolveEchoInput(room: Room, g: EchoInternal): void {
+  if (g.phase !== 'input') return;
+  const a = g.entered[0];
+  const b = g.entered[1];
+  if (a === b) echoFinishRound(room, g, null, 'tie');
+  else echoFinishRound(room, g, a > b ? 1 : 2, 'timeout');
+}
+
+function echoTap(room: Room, g: EchoInternal, slot: Slot, pad: number): void {
+  if (g.phase !== 'input' || g.result) return;
+  const i = slotIndex(slot);
+  if (g.failed[i]) return;
+  if (!Number.isInteger(pad) || pad < 0 || pad >= ECHO_PADS) return;
+  const expected = g.sequence[g.entered[i]];
+  if (pad !== expected) {
+    g.failed[i] = true;
+    room.dirty = true;
+    if (g.failed[0] && g.failed[1]) resolveEchoInput(room, g);
+    return;
+  }
+  g.entered[i] += 1;
+  if (g.entered[i] >= g.sequence.length) {
+    g.clears[i] += 1;
+    echoFinishRound(room, g, slot, 'cleared');
+    return;
+  }
+  room.dirty = true;
+}
+
+function tickEcho(room: Room, g: EchoInternal, dt: number): void {
+  g.remainingMs -= dt;
+  if (g.phase === 'show') {
+    if (g.remainingMs > 0) return;
+    if (g.litPad !== null) {
+      g.litPad = null;
+      g.remainingMs = ECHO_GAP_MS;
+      room.dirty = true;
+      return;
+    }
+    if (g.shown < g.sequence.length) {
+      g.litPad = g.sequence[g.shown];
+      g.shown += 1;
+      g.remainingMs = ECHO_ON_MS;
+      room.dirty = true;
+      return;
+    }
+    g.phase = 'input';
+    g.remainingMs = echoInputMs(g.level);
+    room.dirty = true;
+    return;
+  }
+  if (g.phase === 'input') {
+    if (g.remainingMs <= 0) resolveEchoInput(room, g);
+    return;
+  }
+  if (g.remainingMs <= 0) {
+    if (g.roundsWon[0] >= ECHO_TARGET_WINS || g.roundsWon[1] >= ECHO_TARGET_WINS) {
+      const winner: Slot = g.roundsWon[0] > g.roundsWon[1] ? 1 : 2;
+      finishGame(
+        room,
+        winner,
+        [g.roundsWon[0], g.roundsWon[1]],
+        [`${g.clears[0]} patterns`, `${g.clears[1]} patterns`],
+      );
+    } else {
+      const replay = g.result?.tie ?? false;
+      const nextLevel = replay ? g.level : Math.min(ECHO_MAX_LEVEL, g.level + 1);
+      beginEchoRound(room, g, nextLevel);
+    }
+  }
+}
+
+function buildEchoPublic(g: EchoInternal): PublicEchoState {
+  return {
+    gameId: 'echo',
+    phase: g.phase,
+    level: g.level,
+    remainingMs: Math.max(0, Math.round(g.remainingMs)),
+    litPad: g.phase === 'show' ? g.litPad : null,
+    showProgress: g.shown,
+    entered: [g.entered[0], g.entered[1]],
+    failed: [g.failed[0], g.failed[1]],
+    roundsWon: [g.roundsWon[0], g.roundsWon[1]],
+    result: g.phase === 'result' && g.result ? { ...g.result } : null,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Grid Grab                                                            */
+/* ------------------------------------------------------------------ */
+
+const GRID_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [1, 0],
+  [0, 1],
+  [1, 1],
+  [1, -1],
+];
+
+function createGridGame(): GridInternal {
+  return {
+    gameId: 'grid',
+    phase: 'play',
+    cells: new Array<number>(GRID_SIZE * GRID_SIZE).fill(0),
+    counts: [0, 0],
+    totals: [0, 0],
+    roundsWon: [0, 0],
+    roundIndex: 1,
+    turnSlot: 1,
+    turnRemainingMs: GRID_TURN_MS,
+    roundRemainingMs: GRID_ROUND_MS,
+    resultRemainingMs: 0,
+    result: null,
+  };
+}
+
+function startGridRound(room: Room, g: GridInternal): void {
+  const played = g.roundsWon[0] + g.roundsWon[1];
+  g.roundIndex = Math.min(3, played + 1);
+  g.turnSlot = played % 2 === 0 ? 1 : 2;
+  g.cells = new Array<number>(GRID_SIZE * GRID_SIZE).fill(0);
+  g.counts = [0, 0];
+  g.phase = 'play';
+  g.turnRemainingMs = GRID_TURN_MS;
+  g.roundRemainingMs = GRID_ROUND_MS;
+  g.resultRemainingMs = 0;
+  g.result = null;
+  room.dirty = true;
+}
+
+function findGridLine(cells: number[], index: number, slot: Slot): number[] | null {
+  const row = Math.floor(index / GRID_SIZE);
+  const col = index % GRID_SIZE;
+  for (const [dr, dc] of GRID_DIRS) {
+    const line: number[] = [index];
+    for (const dir of [1, -1] as const) {
+      let r = row + dr * dir;
+      let c = col + dc * dir;
+      while (r >= 0 && r < GRID_SIZE && c >= 0 && c < GRID_SIZE) {
+        const idx = r * GRID_SIZE + c;
+        if (cells[idx] !== slot) break;
+        line.push(idx);
+        r += dr * dir;
+        c += dc * dir;
+      }
+    }
+    if (line.length >= GRID_WIN_LENGTH) {
+      line.sort((a, b) => a - b);
+      return line;
+    }
+  }
+  return null;
+}
+
+function gridFinishByCounts(room: Room, g: GridInternal, reason: 'full' | 'timeout'): void {
+  const a = g.counts[0];
+  const b = g.counts[1];
+  const tie = a === b;
+  const winnerSlot: Slot | null = tie ? null : a > b ? 1 : 2;
+  if (winnerSlot) g.roundsWon[slotIndex(winnerSlot)] += 1;
+  g.result = { winnerSlot, tie, reason, line: null, counts: [a, b] };
+  g.phase = 'result';
+  g.resultRemainingMs = GRID_RESULT_MS;
+  g.turnRemainingMs = 0;
+  g.roundRemainingMs = 0;
+  room.dirty = true;
+}
+
+function gridClaim(room: Room, g: GridInternal, slot: Slot, index: number): void {
+  if (g.phase !== 'play' || slot !== g.turnSlot) return;
+  if (!Number.isInteger(index) || index < 0 || index >= g.cells.length) return;
+  if (g.cells[index] !== 0) return;
+  g.cells[index] = slot;
+  g.counts[slotIndex(slot)] += 1;
+  g.totals[slotIndex(slot)] += 1;
+  const line = findGridLine(g.cells, index, slot);
+  if (line) {
+    g.roundsWon[slotIndex(slot)] += 1;
+    g.result = { winnerSlot: slot, tie: false, reason: 'line', line, counts: [g.counts[0], g.counts[1]] };
+    g.phase = 'result';
+    g.resultRemainingMs = GRID_RESULT_MS;
+    g.turnRemainingMs = 0;
+    g.roundRemainingMs = 0;
+    room.dirty = true;
+    return;
+  }
+  if (g.counts[0] + g.counts[1] >= g.cells.length) {
+    gridFinishByCounts(room, g, 'full');
+    return;
+  }
+  g.turnSlot = otherSlot(slot);
+  g.turnRemainingMs = GRID_TURN_MS;
+  room.dirty = true;
+}
+
+function tickGrid(room: Room, g: GridInternal, dt: number): void {
+  if (g.phase === 'play') {
+    g.turnRemainingMs -= dt;
+    g.roundRemainingMs -= dt;
+    if (g.roundRemainingMs <= 0) {
+      gridFinishByCounts(room, g, 'timeout');
+      return;
+    }
+    if (g.turnRemainingMs <= 0) {
+      g.turnSlot = otherSlot(g.turnSlot);
+      g.turnRemainingMs = GRID_TURN_MS;
+      room.dirty = true;
+    }
+    return;
+  }
+  g.resultRemainingMs -= dt;
+  if (g.resultRemainingMs <= 0) {
+    if (g.roundsWon[0] >= GRID_TARGET_WINS || g.roundsWon[1] >= GRID_TARGET_WINS) {
+      const winner: Slot = g.roundsWon[0] > g.roundsWon[1] ? 1 : 2;
+      finishGame(
+        room,
+        winner,
+        [g.roundsWon[0], g.roundsWon[1]],
+        [`${g.totals[0]} tiles`, `${g.totals[1]} tiles`],
+      );
+    } else {
+      startGridRound(room, g);
+    }
+  }
+}
+
+function buildGridPublic(g: GridInternal): PublicGridState {
+  return {
+    gameId: 'grid',
+    phase: g.phase,
+    remainingMs: g.phase === 'result' ? Math.max(0, Math.round(g.resultRemainingMs)) : 0,
+    turnRemainingMs: g.phase === 'play' ? Math.max(0, Math.round(g.turnRemainingMs)) : 0,
+    roundRemainingMs: g.phase === 'play' ? Math.max(0, Math.round(g.roundRemainingMs)) : 0,
+    turnSlot: g.turnSlot,
+    cells: [...g.cells],
+    counts: [g.counts[0], g.counts[1]],
+    roundsWon: [g.roundsWon[0], g.roundsWon[1]],
+    roundIndex: g.roundIndex,
+    result:
+      g.phase === 'result' && g.result
+        ? {
+            ...g.result,
+            line: g.result.line ? [...g.result.line] : null,
+            counts: [g.result.counts[0], g.result.counts[1]],
+          }
+        : null,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Showdown (rock-paper-scissors)                                       */
+/* ------------------------------------------------------------------ */
+
+function createRpsGame(): RpsInternal {
+  return {
+    gameId: 'rps',
+    phase: 'choose',
+    remainingMs: RPS_ROUND_MS,
+    roundNumber: 1,
+    choices: [null, null],
+    roundsWon: [0, 0],
+    result: null,
+  };
+}
+
+function rpsBeats(a: RpsChoice, b: RpsChoice): boolean {
+  return (
+    (a === 'rock' && b === 'scissors') ||
+    (a === 'paper' && b === 'rock') ||
+    (a === 'scissors' && b === 'paper')
+  );
+}
+
+function finishRpsRound(room: Room, g: RpsInternal): void {
+  const [a, b] = g.choices;
+  let winnerSlot: Slot | null = null;
+  if (a && b) {
+    if (rpsBeats(a, b)) winnerSlot = 1;
+    else if (rpsBeats(b, a)) winnerSlot = 2;
+  } else if (a && !b) {
+    winnerSlot = 1;
+  } else if (!a && b) {
+    winnerSlot = 2;
+  }
+  if (winnerSlot) g.roundsWon[slotIndex(winnerSlot)] += 1;
+  g.result = { winnerSlot, tie: winnerSlot === null, choices: [a, b] };
+  g.phase = 'reveal';
+  g.remainingMs = RPS_REVEAL_MS;
+  room.dirty = true;
+}
+
+function rpsPick(room: Room, g: RpsInternal, slot: Slot, choice: unknown): void {
+  if (g.phase !== 'choose') return;
+  if (typeof choice !== 'string' || !(RPS_CHOICES as readonly string[]).includes(choice)) return;
+  const i = slotIndex(slot);
+  if (g.choices[i] !== null) return;
+  g.choices[i] = choice as RpsChoice;
+  if (g.choices[0] !== null && g.choices[1] !== null) finishRpsRound(room, g);
+  room.dirty = true;
+}
+
+function tickRps(room: Room, g: RpsInternal, dt: number): void {
+  g.remainingMs -= dt;
+  if (g.phase === 'choose') {
+    if (g.remainingMs <= 0) finishRpsRound(room, g);
+    return;
+  }
+  if (g.remainingMs <= 0) {
+    if (g.roundsWon[0] >= RPS_TARGET_WINS || g.roundsWon[1] >= RPS_TARGET_WINS) {
+      const winner: Slot = g.roundsWon[0] > g.roundsWon[1] ? 1 : 2;
+      finishGame(
+        room,
+        winner,
+        [g.roundsWon[0], g.roundsWon[1]],
+        [`${g.roundsWon[0]} rounds won`, `${g.roundsWon[1]} rounds won`],
+      );
+    } else {
+      g.roundNumber = Math.min(5, g.roundsWon[0] + g.roundsWon[1] + 1);
+      g.phase = 'choose';
+      g.remainingMs = RPS_ROUND_MS;
+      g.choices = [null, null];
+      g.result = null;
+      room.dirty = true;
+    }
+  }
+}
+
+function buildRpsPublic(g: RpsInternal, slot: Slot): PublicRpsState {
+  return {
+    gameId: 'rps',
+    phase: g.phase,
+    remainingMs: Math.max(0, Math.round(g.remainingMs)),
+    roundNumber: g.roundNumber,
+    roundsWon: [g.roundsWon[0], g.roundsWon[1]],
+    answered: [g.choices[0] !== null, g.choices[1] !== null],
+    yourChoice: g.choices[slotIndex(slot)],
+    result:
+      g.phase === 'reveal' && g.result
+        ? { ...g.result, choices: [g.result.choices[0], g.result.choices[1]] }
+        : null,
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /* GameHub                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -872,6 +1498,18 @@ export class GameHub {
       case 'quickdraw':
         room.game = createQuickDrawGame();
         break;
+      case 'mind':
+        room.game = createMindGame();
+        break;
+      case 'echo':
+        room.game = createEchoGame();
+        break;
+      case 'grid':
+        room.game = createGridGame();
+        break;
+      case 'rps':
+        room.game = createRpsGame();
+        break;
     }
     room.dirty = true;
   }
@@ -968,6 +1606,18 @@ export class GameHub {
         break;
       case 'quickdraw:tap':
         if (g.gameId === 'quickdraw') qdTap(room, g, slot);
+        break;
+      case 'mind:answer':
+        if (g.gameId === 'mind') submitMindAnswer(room, g, slot, action.option);
+        break;
+      case 'echo:tap':
+        if (g.gameId === 'echo') echoTap(room, g, slot, action.pad);
+        break;
+      case 'grid:claim':
+        if (g.gameId === 'grid') gridClaim(room, g, slot, action.index);
+        break;
+      case 'rps:pick':
+        if (g.gameId === 'rps') rpsPick(room, g, slot, action.choice);
         break;
       default:
         return;
@@ -1075,6 +1725,18 @@ export class GameHub {
         case 'quickdraw':
           game = buildQuickDrawPublic(g);
           break;
+        case 'mind':
+          game = buildMindPublic(g, slot);
+          break;
+        case 'echo':
+          game = buildEchoPublic(g);
+          break;
+        case 'grid':
+          game = buildGridPublic(g);
+          break;
+        case 'rps':
+          game = buildRpsPublic(g, slot);
+          break;
       }
     }
 
@@ -1119,6 +1781,18 @@ export class GameHub {
         break;
       case 'quickdraw':
         tickQuickDraw(room, g, dt);
+        break;
+      case 'mind':
+        tickMind(room, g, dt);
+        break;
+      case 'echo':
+        tickEcho(room, g, dt);
+        break;
+      case 'grid':
+        tickGrid(room, g, dt);
+        break;
+      case 'rps':
+        tickRps(room, g, dt);
         break;
     }
   }

@@ -1,4 +1,4 @@
-export type GameId = 'quiz' | 'doodle' | 'tap' | 'quickdraw';
+export type GameId = 'quiz' | 'doodle' | 'tap' | 'quickdraw' | 'mind' | 'echo' | 'grid' | 'rps';
 export type Slot = 1 | 2;
 
 export const SLOTS: Slot[] = [1, 2];
@@ -30,6 +30,33 @@ export const TAP_ROUNDS_TO_WIN = 2;
 export const QD_TARGET_POINTS = 5;
 export const QD_RESULT_MS = 2_500;
 export const QD_TIMEOUT_MS = 3_000;
+
+export const MIND_TOTAL_ROUNDS = 8;
+export const MIND_ROUND_MS = 10_000;
+export const MIND_REVEAL_MS = 3_200;
+export const MIND_READ_POINTS = 120;
+export const MIND_FOOL_POINTS = 80;
+
+export const ECHO_TARGET_WINS = 3;
+export const ECHO_START_LEVEL = 3;
+export const ECHO_MAX_LEVEL = 8;
+export const ECHO_PADS = 4;
+export const ECHO_ON_MS = 540;
+export const ECHO_GAP_MS = 180;
+export const ECHO_RESULT_MS = 2_600;
+
+export const GRID_SIZE = 4;
+export const GRID_WIN_LENGTH = 3;
+export const GRID_TARGET_WINS = 2;
+export const GRID_TURN_MS = 9_000;
+export const GRID_ROUND_MS = 40_000;
+export const GRID_RESULT_MS = 2_600;
+
+export const RPS_TARGET_WINS = 3;
+export const RPS_ROUND_MS = 6_000;
+export const RPS_REVEAL_MS = 2_600;
+export const RPS_CHOICES = ['rock', 'paper', 'scissors'] as const;
+export type RpsChoice = (typeof RPS_CHOICES)[number];
 
 export interface GameMeta {
   id: GameId;
@@ -77,6 +104,42 @@ export const GAMES: GameMeta[] = [
     icon: '💥',
     accent: 'var(--violet)',
     tint: '#E5DCFF',
+  },
+  {
+    id: 'mind',
+    title: 'Mind Match',
+    tag: 'BLUFF · 8 ROUNDS',
+    blurb: 'Read your rival. Pick, guess, and see who is predictable.',
+    icon: '🔮',
+    accent: 'var(--violet)',
+    tint: '#E8DEFF',
+  },
+  {
+    id: 'echo',
+    title: 'Color Echo',
+    tag: 'MEMORY · FIRST TO 3',
+    blurb: 'Watch the pattern. Repeat it faster than your rival.',
+    icon: '🌈',
+    accent: 'var(--cyan)',
+    tint: '#D6F5FF',
+  },
+  {
+    id: 'grid',
+    title: 'Grid Grab',
+    tag: 'TACTICS · CONNECT 3',
+    blurb: 'Take turns. Claim tiles. Line up three before they do.',
+    icon: '🧩',
+    accent: 'var(--acid)',
+    tint: '#EDFFC2',
+  },
+  {
+    id: 'rps',
+    title: 'Showdown',
+    tag: 'RPS · FIRST TO 3',
+    blurb: 'Rock, paper, scissors at dawn. Best of five, no pressure.',
+    icon: '✊',
+    accent: 'var(--butter)',
+    tint: '#FFF1BF',
   },
 ];
 
@@ -230,11 +293,118 @@ export interface PublicQuickDrawState {
   roundNumber: number;
 }
 
+/* ------------------------------ Mind Match ------------------------------ */
+
+export interface MindPromptOption {
+  tag: string;
+  prompt: string;
+  options: string[];
+}
+
+export interface PublicMindReveal {
+  pickerSlot: Slot;
+  readerSlot: Slot;
+  pickerChoice: number | null;
+  readerGuess: number | null;
+  correct: boolean;
+  winnerSlot: Slot | null;
+  earned: number;
+}
+
+export interface PublicMindState {
+  gameId: 'mind';
+  round: number;
+  totalRounds: number;
+  phase: 'question' | 'reveal';
+  remainingMs: number;
+  pickerSlot: Slot;
+  readerSlot: Slot;
+  prompt: MindPromptOption;
+  answered: [boolean, boolean];
+  yourChoice: number | null;
+  reveal: PublicMindReveal | null;
+  scores: [number, number];
+}
+
+/* ------------------------------ Color Echo ------------------------------ */
+
+export type EchoReason = 'cleared' | 'timeout' | 'tie';
+
+export interface PublicEchoResult {
+  winnerSlot: Slot | null;
+  tie: boolean;
+  reason: EchoReason;
+  level: number;
+}
+
+export interface PublicEchoState {
+  gameId: 'echo';
+  phase: 'show' | 'input' | 'result';
+  level: number;
+  remainingMs: number;
+  litPad: number | null;
+  showProgress: number;
+  entered: [number, number];
+  failed: [boolean, boolean];
+  roundsWon: [number, number];
+  result: PublicEchoResult | null;
+}
+
+/* ------------------------------- Grid Grab ------------------------------- */
+
+export type GridReason = 'line' | 'full' | 'timeout';
+
+export interface PublicGridResult {
+  winnerSlot: Slot | null;
+  tie: boolean;
+  reason: GridReason;
+  line: number[] | null;
+  counts: [number, number];
+}
+
+export interface PublicGridState {
+  gameId: 'grid';
+  phase: 'play' | 'result';
+  /** Result-phase countdown; 0 while playing. */
+  remainingMs: number;
+  turnRemainingMs: number;
+  roundRemainingMs: number;
+  turnSlot: Slot;
+  cells: number[];
+  counts: [number, number];
+  roundsWon: [number, number];
+  roundIndex: number;
+  result: PublicGridResult | null;
+}
+
+/* -------------------------------- Showdown ------------------------------- */
+
+export interface PublicRpsResult {
+  winnerSlot: Slot | null;
+  tie: boolean;
+  choices: [RpsChoice | null, RpsChoice | null];
+}
+
+export interface PublicRpsState {
+  gameId: 'rps';
+  phase: 'choose' | 'reveal';
+  remainingMs: number;
+  roundNumber: number;
+  roundsWon: [number, number];
+  answered: [boolean, boolean];
+  yourChoice: RpsChoice | null;
+  result: PublicRpsResult | null;
+}
+
 export type PublicGameState =
   | PublicQuizState
   | PublicDoodleState
   | PublicTapState
-  | PublicQuickDrawState;
+  | PublicQuickDrawState
+  | PublicMindState
+  | PublicEchoState
+  | PublicGridState
+  | PublicRpsState;
 
 export interface PublicGameOver {
   gameId: GameId;
@@ -272,7 +442,11 @@ export type GameAction =
   | { type: 'doodle:pick'; index: number }
   | { type: 'doodle:guess'; text: string }
   | { type: 'tap:press' }
-  | { type: 'quickdraw:tap' };
+  | { type: 'quickdraw:tap' }
+  | { type: 'mind:answer'; option: number }
+  | { type: 'echo:tap'; pad: number }
+  | { type: 'grid:claim'; index: number }
+  | { type: 'rps:pick'; choice: RpsChoice };
 
 export interface ProfilePayload {
   name: string;
