@@ -8,6 +8,10 @@ import App from './App';
 import { unlockAudio } from './lib/sound';
 import { markUserGesture } from './lib/haptics';
 import { applySafeAreaFix } from './lib/safeArea';
+import { installTypingMode } from './lib/typingMode';
+
+// While a text field is focused, let the landing page flow/scroll behind the soft keyboard.
+installTypingMode();
 
 // Clamp bogus env(safe-area-inset-*) values from edge-to-edge in-app shells before first paint.
 applySafeAreaFix();

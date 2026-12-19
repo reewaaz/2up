@@ -6232,6 +6232,57 @@ body {
 }
 
 /* --------------------------------------------------------------------------
+   Soft-keyboard / typing mode on the landing form
+   -------------------------------------------------------------------------- */
+
+html.is-typing,
+html.is-typing body,
+html.is-typing #root {
+  height: auto !important;
+  min-height: 100% !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+}
+
+html.is-typing .app {
+  height: auto;
+  min-height: 100dvh;
+  overflow: visible;
+}
+
+html.is-typing .app-layer {
+  height: auto;
+  min-height: 100dvh;
+  overflow: visible;
+}
+
+html.is-typing .screen {
+  height: auto;
+  min-height: 100dvh;
+  max-height: none;
+  overflow: visible;
+}
+
+html.is-typing .landing-screen {
+  height: auto;
+  min-height: 100dvh;
+  overflow: visible;
+}
+
+html.is-typing .landing-main {
+  flex: none;
+  justify-content: flex-start;
+  overflow: visible;
+  padding-top: 8px;
+  padding-bottom: 18px;
+}
+
+html.is-typing .landing-screen .marquee,
+html.is-typing .landing-screen .hero-games {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
    Landing — fits one viewport, never scrolls
    -------------------------------------------------------------------------- */
 

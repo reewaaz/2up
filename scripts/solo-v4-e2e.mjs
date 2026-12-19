@@ -115,6 +115,48 @@ async function assertNoPageScroll(page, label) {
   log('legit notch safe-area kept:', legit);
   assert(Math.abs(parseFloat(legit.varTop) - 47) <= 1 && legit.logoTop >= 40, 'legit notch inset is preserved');
   assert(legit.entryBottom <= legit.innerH && legit.docH <= legit.innerH + 1, 'landing still fits with a real notch');
+
+  // Soft keyboard: focusing an input releases the landing into normal scroll flow
+  // so the form is reachable instead of clipping into blank background.
+  await N.page.locator('#player-name').click();
+  await sleep(280);
+  assert(await N.page.evaluate(() => document.documentElement.classList.contains('is-typing')), 'typing mode engages on focus');
+  await N.page.setViewportSize({ width: 360, height: 360 });
+  await sleep(400);
+  const typing = await N.page.evaluate(() => {
+    const entry = document.querySelector('.entry-card')?.getBoundingClientRect();
+    const input = document.querySelector('#player-name')?.getBoundingClientRect();
+    return {
+      cls: document.documentElement.classList.contains('is-typing'),
+      innerH: window.innerHeight,
+      scrollH: document.documentElement.scrollHeight,
+      entryH: Math.round(entry?.height ?? 0),
+      inputTop: Math.round(input?.top ?? 9999),
+      inputBottom: Math.round(input?.bottom ?? 9999),
+      overflow: getComputedStyle(document.querySelector('.landing-screen')).overflow,
+    };
+  });
+  log('soft-keyboard typing mode @360px tall:', typing);
+  assert(typing.cls && typing.overflow === 'visible', 'typing mode flows the landing while keyboard is open');
+  assert(typing.entryH >= 280 && typing.inputTop >= 0 && typing.inputBottom <= typing.innerH, 'focused field stays visible above the keyboard');
+  assert(typing.scrollH > typing.innerH, 'form can scroll above the keyboard');
+  await N.page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await sleep(200);
+  const canReachButton = await N.page.evaluate(() => {
+    const b = document.querySelector('.entry-card .btn-coral')?.getBoundingClientRect();
+    return !!b && b.top >= 0 && b.bottom <= window.innerHeight;
+  });
+  assert(canReachButton, 'start-room button scrolls into view above the keyboard');
+  await N.page.evaluate(() => document.activeElement?.blur());
+  await N.page.setViewportSize({ width: 360, height: 760 });
+  await sleep(500);
+  const restored = await N.page.evaluate(() => ({
+    typing: document.documentElement.classList.contains('is-typing'),
+    scrollY: Math.round(window.scrollY),
+    docH: document.documentElement.scrollHeight,
+    innerH: window.innerHeight,
+  }));
+  assert(!restored.typing && restored.scrollY === 0 && restored.docH <= restored.innerH + 1, 'blur restores the fixed one-screen landing');
   await N.ctx.close();
 }
 

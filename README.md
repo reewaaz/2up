@@ -175,6 +175,7 @@ Built with `npm run build:pages` into `docs/` (`VITE_STATIC_ONLINE=1`, base `/2u
 
 - **Haptics:** use `navigator.vibrate`. Android Chrome supports it; iOS Safari blocks it, so the UI falls back to sound and visuals (the settings menu says so when unsupported). Both can be toggled in the settings menu and are remembered.
 - **Safe-area guard:** some edge-to-edge in-app browsers report an oversized `env(safe-area-inset-top)` (100px+) that shoves the header down. `web/src/lib/safeArea.ts` measures the raw insets, preserves real notch values (≤64px top / ≤48px bottom, capped to 56/34px), and replaces absurd values with a 10px/6px pad; CSS `min(env(...))` acts as a no-JS fallback. Landing also compacts below 800px tall and hides the decorative game chips so the name card always fits on one screen.
+- **Soft keyboard:** focusing the name/code field adds `html.is-typing` (`web/src/lib/typingMode.ts`), which releases the landing into normal document flow so the browser can shrink/pan and the form scrolls above the keyboard; the viewport meta uses `interactive-widget=resizes-content`. Blurring restores the fixed one-screen layout and resets scroll.
 - **Reduced motion:** the Three.js backdrop and CSS animations back off when `prefers-reduced-motion: reduce` is set.
 - **No accounts, no tracking, no cookies.** Profile name/icon and preferences live in `localStorage`.
 - **Performance:** the Three.js backdrop pauses when the tab is hidden and is unmounted during the two reflex games (which have their own lightweight WebGL orb / solid gradients).
