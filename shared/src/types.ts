@@ -232,6 +232,7 @@ export const GAMES: GameMeta[] = [
     icon: '💣',
     accent: 'var(--tangerine)',
     tint: '#FFE4C9',
+    solo: true,
   },
   {
     id: 'sling',
@@ -241,6 +242,7 @@ export const GAMES: GameMeta[] = [
     icon: '🐦',
     accent: 'var(--bubblegum)',
     tint: '#FFD8EC',
+    solo: true,
   },
   {
     id: 'bubble',
@@ -289,6 +291,13 @@ export const GAME_BY_ID: Record<GameId, GameMeta> = GAMES.reduce(
 );
 
 export const SOLO_GAMES: GameMeta[] = GAMES.filter((g) => g.solo === true);
+
+/** Solo games played head-to-head against a CPU rival (Tank Tussle, Fowl Play). */
+export const SOLO_CPU_GAME_IDS: GameId[] = ['tank', 'sling'];
+
+export function isCpuSoloGame(id: GameId | null | undefined): boolean {
+  return id != null && SOLO_CPU_GAME_IDS.includes(id);
+}
 
 /* ------------------------------------------------------------------ */
 /* Room shapes                                                         */

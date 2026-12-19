@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { GAME_BY_ID, type PublicRoom } from '@shared/index';
+import { GAME_BY_ID, isCpuSoloGame, type PublicRoom } from '@shared/index';
 import { Logo } from '../components/Logo';
 import { SettingsMenu } from '../components/SettingsMenu';
 import { haptics } from '../lib/haptics';
@@ -20,7 +20,8 @@ export function Winner({ room, onRematch, onChangeGame, onLeave }: WinnerProps) 
   if (!gameover) return null;
 
   const youSlot = room.youSlot;
-  const solo = room.solo;
+  // Solo score runs get the personal-best winner card; solo CPU games use the full rival card layout.
+  const solo = room.solo && !isCpuSoloGame(gameover.gameId);
   const oppSlot = youSlot === 1 ? 2 : 1;
   const p1 = room.players.find((p) => p.slot === 1);
   const p2 = room.players.find((p) => p.slot === 2);
@@ -33,7 +34,7 @@ export function Winner({ room, onRematch, onChangeGame, onLeave }: WinnerProps) 
   const oppVote = gameover.rematchVotes[oppSlot - 1];
 
   const [soloResult] = useState<{ best: number; isNew: boolean } | null>(() => {
-    if (!room.solo || !room.gameover) return null;
+    if (!room.solo || !room.gameover || isCpuSoloGame(room.gameover.gameId)) return null;
     const score = room.gameover.scores[0];
     const prev = loadSoloBest(room.gameover.gameId);
     const saved = saveSoloBest(room.gameover.gameId, score);

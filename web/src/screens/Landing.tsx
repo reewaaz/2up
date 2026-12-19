@@ -98,7 +98,7 @@ export function Landing({ connected, onCreate, onJoin, onSolo }: LandingProps) {
             </span>
           </h1>
           <p className="hero-sub">
-            Fourteen party games for two phones — or go solo. Share a link, lock in, talk trash.
+            Fourteen party games for two phones — or solo vs CPU. Share a link, lock in, talk trash.
           </p>
           <div className="hero-games" aria-hidden="true">
             <span className="hero-game hg-coral">🧠 Trivia</span>

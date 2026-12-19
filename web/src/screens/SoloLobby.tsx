@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { GAME_BY_ID, SOLO_GAMES, type GameId, type PublicRoom } from '@shared/index';
+import { GAME_BY_ID, SOLO_GAMES, isCpuSoloGame, type GameId, type PublicRoom } from '@shared/index';
 import { Logo } from '../components/Logo';
 import { SettingsMenu } from '../components/SettingsMenu';
 import { loadSoloBest } from '../lib/soloBest';
@@ -34,7 +34,7 @@ export function SoloLobby({ room, onSetGame, onStart, onLeave }: SoloLobbyProps)
           <div className="solo-hero-text">
             <span className="field-label">SOLO ARCADE</span>
             <h1 className="solo-hero-title">{you?.name ?? 'Player'} <span>vs. the board.</span></h1>
-            <p className="solo-hero-sub">No rival, no waiting. Pick a puzzle and chase your best score.</p>
+            <p className="solo-hero-sub">No sign-up, no waiting. Beat the CPU or chase a best score.</p>
           </div>
         </section>
 
@@ -72,11 +72,13 @@ export function SoloLobby({ room, onSetGame, onStart, onLeave }: SoloLobbyProps)
                     <span className="solo-card-blurb">{g.blurb}</span>
                   </span>
                   <span className="solo-card-side">
-                    {best > 0 && (
+                    {isCpuSoloGame(g.id) ? (
+                      <span className="solo-best-chip solo-cpu-chip">🤖 VS CPU</span>
+                    ) : best > 0 ? (
                       <span className="solo-best-chip">
                         BEST <b>{best}</b>
                       </span>
-                    )}
+                    ) : null}
                     <span className={`solo-card-check ${active ? 'is-on' : ''}`} aria-hidden="true">
                       {active ? '✓' : '→'}
                     </span>

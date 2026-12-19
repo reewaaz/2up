@@ -129,10 +129,15 @@ check(GAMES.length === 14, 'GAMES has 14 entries');
 check(new Set(GAMES.map((g) => g.id)).size === GAMES.length, 'unique game ids');
 check(GAMES.every((g) => g.title && g.tag && g.blurb && g.icon), 'game meta complete');
 check(new Set(GAMES.map((g) => g.icon)).size === GAMES.length, 'unique game icons');
-check(SOLO_GAMES.length === 3, 'three solo-ready games');
+check(SOLO_GAMES.length === 5, 'five solo-ready games');
 check(
-  ['bubble', 'merge', 'memory'].every((id) => SOLO_GAMES.some((g) => g.id === id)),
-  'solo catalog includes bubble, merge, memory',
+  ['tank', 'sling', 'bubble', 'merge', 'memory'].every((id) => SOLO_GAMES.some((g) => g.id === id)),
+  'solo catalog includes tank, sling, bubble, merge, memory',
+);
+check(
+  SOLO_GAMES.filter((g) => g.solo && ['tank', 'sling'].includes(g.id)).length === 2 &&
+    SOLO_GAMES.filter((g) => !['tank', 'sling'].includes(g.id)).length === 3,
+  'two CPU solo games and three score-run solo games',
 );
 
 /* -------------------------------- Merge Up ------------------------------- */

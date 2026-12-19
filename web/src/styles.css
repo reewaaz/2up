@@ -6961,6 +6961,33 @@ body {
   color: var(--acid);
 }
 
+.solo-cpu-chip {
+  background: var(--violet);
+  color: var(--cream);
+  border-color: var(--ink);
+}
+
+@media (max-height: 780px) {
+  .solo-card {
+    padding: 8px 10px;
+  }
+
+  .solo-card-icon {
+    width: 40px;
+    height: 40px;
+    font-size: 21px;
+  }
+
+  .solo-card-title {
+    font-size: 18px;
+  }
+
+  .solo-card-blurb {
+    -webkit-line-clamp: 1;
+    font-size: 11px;
+  }
+}
+
 .solo-cta {
   flex: none;
   display: flex;

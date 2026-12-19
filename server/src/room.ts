@@ -80,6 +80,7 @@ import {
   formatRoomCode,
   getDoodleHintLevel,
   hintPattern,
+  isCpuSoloGame,
   isGuessCorrect,
   mergeBestTile,
   mergeCanMove,
@@ -97,6 +98,7 @@ import {
   simulateSlingShot,
   simulateTankShot,
   slotIndex,
+  terrainHeightAt,
   type CreateRoomPayload,
   type ClientToServerEvents,
   type DoodleOption,
@@ -292,6 +294,8 @@ interface TankInternal {
   gameId: 'tank';
   phase: 'aim' | 'flying' | 'result';
   roundIndex: number;
+  solo: boolean;
+  aiDelayMs: number | null;
   turnSlot: Slot;
   hp: [number, number];
   roundsWon: [number, number];
@@ -319,6 +323,8 @@ interface SlingInternal {
   gameId: 'sling';
   phase: 'play' | 'result';
   roundIndex: number;
+  solo: boolean;
+  aiNextShotMs: number;
   layout: SlingObject[];
   players: [SlingPlayerInternal, SlingPlayerInternal];
   roundsWon: [number, number];
@@ -455,7 +461,9 @@ function finishGame(
 ): void {
   const gameId = room.gameId;
   if (!gameId) return;
-  if (winnerSlot) room.series[slotIndex(winnerSlot)] += 1;
+  // Solo CPU games feed the room series (You vs CPU); solo score runs keep their own local bests.
+  const soloScoreRun = room.solo && !isCpuSoloGame(gameId);
+  if (winnerSlot && !soloScoreRun) room.series[slotIndex(winnerSlot)] += 1;
   room.phase = 'gameover';
   room.game = null;
   room.gameover = { gameId, winnerSlot, scores: [scores[0], scores[1]], summary: [summary[0], summary[1]] };
@@ -1509,13 +1517,16 @@ function tankFreshRound(g: TankInternal): void {
   g.impact = null;
   g.roundOver = false;
   g.roundWinner = null;
+  g.aiDelayMs = g.solo && g.turnSlot === 2 ? 1000 + secureRandomInt(600) : null;
 }
 
-function createTankGame(): TankInternal {
+function createTankGame(solo = false): TankInternal {
   const g: TankInternal = {
     gameId: 'tank',
     phase: 'aim',
     roundIndex: 1,
+    solo,
+    aiDelayMs: null,
     turnSlot: 1,
     hp: [TANK_MAX_HP, TANK_MAX_HP],
     roundsWon: [0, 0],
@@ -1556,7 +1567,51 @@ function tankFire(room: Room, g: TankInternal, slot: Slot, rawAngle: unknown, ra
   g.impact = null;
   g.roundOver = false;
   g.roundWinner = null;
+  g.aiDelayMs = null;
   room.dirty = true;
+}
+
+/** CPU artillery brain: scans legal arcs for a hit, takes it ~52% of the time, otherwise lands close. */
+function tankCpuChooseShot(g: TankInternal): { angle: number; power: number } {
+  const targetX = g.tanksX[0];
+  const targetY = terrainHeightAt(g.terrain, targetX) - 22;
+  let bestDmg = 0;
+  const goodShots: { angle: number; power: number }[] = [];
+  let softBest: { angle: number; power: number; dist: number } | null = null;
+  for (let angle = 10; angle <= 80; angle += 2) {
+    for (let pi = 30; pi <= 98; pi += 3) {
+      const power = pi / 100;
+      const out = simulateTankShot({
+        slot: 2,
+        angle,
+        power,
+        terrain: g.terrain,
+        tanksX: g.tanksX,
+        wind: g.wind,
+      });
+      const dmg = out.damage[0];
+      if (dmg > bestDmg) {
+        bestDmg = dmg;
+        goodShots.length = 0;
+        goodShots.push({ angle, power });
+      } else if (dmg === bestDmg && dmg > 0) {
+        goodShots.push({ angle, power });
+      }
+      if (dmg <= 18) {
+        const dist = Math.hypot(out.impactX - targetX, out.impactY - targetY);
+        if (!softBest || dist < softBest.dist) softBest = { angle, power, dist };
+      }
+    }
+  }
+  if (bestDmg >= 25 && goodShots.length && secureRandomInt(100) < 52) {
+    const pick = goodShots[secureRandomInt(goodShots.length)];
+    return {
+      angle: clamp(pick.angle + (secureRandomInt(5) - 2), 0, 85),
+      power: clamp(pick.power + (secureRandomInt(5) - 2) * 0.005, 0.05, 1),
+    };
+  }
+  if (softBest) return { angle: softBest.angle, power: softBest.power };
+  return { angle: 45, power: 0.65 };
 }
 
 function tickTank(room: Room, g: TankInternal, dt: number): void {
@@ -1574,12 +1629,25 @@ function tickTank(room: Room, g: TankInternal, dt: number): void {
       g.turnRemainingMs = 0;
       g.shot = null;
       g.impact = null;
+      g.aiDelayMs = null;
       room.dirty = true;
+      return;
+    }
+    if (g.solo && g.turnSlot === 2) {
+      if (g.aiDelayMs !== null) {
+        g.aiDelayMs -= dt;
+        if (g.aiDelayMs <= 0) {
+          g.aiDelayMs = null;
+          const pick = tankCpuChooseShot(g);
+          tankFire(room, g, 2, pick.angle, pick.power);
+        }
+      }
       return;
     }
     if (g.turnRemainingMs <= 0) {
       g.turnSlot = otherSlot(g.turnSlot);
       g.turnRemainingMs = TANK_TURN_MS;
+      g.aiDelayMs = g.solo && g.turnSlot === 2 ? 1000 + secureRandomInt(600) : null;
       room.dirty = true;
     }
     return;
@@ -1640,6 +1708,7 @@ function tickTank(room: Room, g: TankInternal, dt: number): void {
     g.turnRemainingMs = TANK_TURN_MS;
     g.shot = null;
     g.impact = null;
+    g.aiDelayMs = g.solo && g.turnSlot === 2 ? 1000 + secureRandomInt(600) : null;
     room.dirty = true;
   }
 }
@@ -1701,12 +1770,14 @@ function makeSlingPlayer(layout: SlingObject[]): SlingPlayerInternal {
   };
 }
 
-function createSlingGame(): SlingInternal {
+function createSlingGame(solo = false): SlingInternal {
   const layout = slingCloneLayout(SLING_LAYOUTS[0]);
   return {
     gameId: 'sling',
     phase: 'play',
     roundIndex: 1,
+    solo,
+    aiNextShotMs: 1500 + secureRandomInt(500),
     layout,
     players: [makeSlingPlayer(layout), makeSlingPlayer(layout)],
     roundsWon: [0, 0],
@@ -1731,6 +1802,7 @@ function slingFreshRound(room: Room, g: SlingInternal): void {
   g.pendingResolveMs = null;
   g.pendingReason = null;
   g.result = null;
+  g.aiNextShotMs = 1500 + secureRandomInt(500);
   room.dirty = true;
 }
 
@@ -1819,6 +1891,39 @@ function resolveSlingRound(room: Room, g: SlingInternal, reason: SlingResultReas
   room.dirty = true;
 }
 
+/** CPU slingshot brain: scans arcs against its own tower copy, hits ~55% of the time, otherwise lands short. */
+function slingCpuChooseShot(g: SlingInternal): { angle: number; power: number } {
+  const cpu = g.players[1];
+  const alive = [...cpu.alive];
+  const pigIds = new Set(g.layout.filter((o) => o.kind === 'pig').map((o) => o.id));
+  let bestPigs = 0;
+  const good: { angle: number; power: number }[] = [];
+  let missBest: { angle: number; power: number; x: number } | null = null;
+  for (let angle = 0; angle <= 80; angle += 2) {
+    for (let pi = 20; pi <= 100; pi += 4) {
+      const power = pi / 100;
+      const out = simulateSlingShot({ layout: g.layout, alive, angle, power });
+      let pigs = 0;
+      for (const id of out.knockedIds) if (pigIds.has(id)) pigs += 1;
+      if (pigs > bestPigs) {
+        bestPigs = pigs;
+        good.length = 0;
+        good.push({ angle, power });
+      } else if (pigs === bestPigs && pigs > 0) {
+        good.push({ angle, power });
+      }
+      if (pigs === 0 && (!missBest || out.impactX > missBest.x)) {
+        missBest = { angle, power, x: out.impactX };
+      }
+    }
+  }
+  if (bestPigs > 0 && good.length && secureRandomInt(100) < 55) {
+    return good[secureRandomInt(good.length)];
+  }
+  if (missBest) return { angle: missBest.angle, power: missBest.power };
+  return { angle: 0, power: 0.15 };
+}
+
 function tickSling(room: Room, g: SlingInternal, dt: number): void {
   if (g.phase === 'result') {
     g.resultRemainingMs -= dt;
@@ -1841,6 +1946,21 @@ function tickSling(room: Room, g: SlingInternal, dt: number): void {
     g.pendingResolveMs -= dt;
     if (g.pendingResolveMs <= 0) resolveSlingRound(room, g, g.pendingReason ?? 'more');
     return;
+  }
+
+  if (g.solo) {
+    const cpu = g.players[1];
+    if (!cpu.done && cpu.birdsLeft > 0) {
+      g.aiNextShotMs -= dt;
+      if (g.aiNextShotMs <= 0) {
+        const pick = slingCpuChooseShot(g);
+        slingFire(room, g, 2, pick.angle, pick.power);
+        if (g.pendingResolveMs !== null) return;
+        const flight = g.players[1].lastShot?.flightMs ?? 650;
+        g.aiNextShotMs = flight + 1800 + secureRandomInt(600);
+        room.dirty = true;
+      }
+    }
   }
 
   g.roundRemainingMs -= dt;
@@ -2549,10 +2669,10 @@ export class GameHub {
         room.game = createRpsGame();
         break;
       case 'tank':
-        room.game = createTankGame();
+        room.game = createTankGame(room.solo);
         break;
       case 'sling':
-        room.game = createSlingGame();
+        room.game = createSlingGame(room.solo);
         break;
       case 'bubble':
         room.game = createBubbleGame(room.solo);
@@ -2603,6 +2723,7 @@ export class GameHub {
   changeGame(room: Room): void {
     if (room.phase !== 'gameover') return;
     room.phase = 'lobby';
+    if (room.solo) room.series = [0, 0];
     room.game = null;
     room.gameover = null;
     room.countdownMs = 0;
@@ -2784,6 +2905,17 @@ export class GameHub {
         connected: p.connected,
         ready: p.ready,
         isHost: room.hostSlot === p.slot,
+      });
+    }
+    // Solo games against the CPU present a synthetic rival so the shared game UI can show it.
+    if (room.solo && room.phase !== 'lobby' && isCpuSoloGame(room.gameId)) {
+      players.push({
+        slot: 2,
+        name: 'CPU',
+        icon: '🤖',
+        connected: true,
+        ready: false,
+        isHost: false,
       });
     }
 

@@ -107,7 +107,7 @@ const code = (await A.page.locator('.room-code-big').innerText()).trim();
 const lobbyCount = await A.page.locator('.game-card').count();
 log('room:', code, '| lobby game cards:', lobbyCount);
 assert(lobbyCount === 14, `lobby lists 14 games (got ${lobbyCount})`);
-assert((await A.page.locator('.game-solo-chip').count()) === 3, 'lobby badges 3 solo-ready games');
+assert((await A.page.locator('.game-solo-chip').count()) === 5, 'lobby badges 5 solo-ready games');
 
 await B.page.goto(`${BASE}${BASE.includes('?') ? '&' : '?'}room=${code}`, { waitUntil: 'domcontentloaded' });
 await B.page.waitForSelector('.invite-banner', { timeout: 25000 });
@@ -527,7 +527,8 @@ await A.page.locator('[data-solo-button]').click();
 await A.page.waitForSelector('.solo-lobby-screen', { timeout: 15000 });
 await sleep(500);
 await assertNoPageScroll(A.page, 'solo lobby');
-assert((await A.page.locator('.solo-card').count()) === 3, 'solo lobby lists 3 solo games');
+assert((await A.page.locator('.solo-card').count()) === 5, 'solo lobby lists 5 solo games');
+assert((await A.page.locator('.solo-cpu-chip').count()) === 2, 'two solo games advertise VS CPU');
 assert((await A.page.locator('[data-solo-play]').isDisabled()), 'solo play disabled before picking');
 await shot(A.page, 'v4-solo-lobby.png');
 
@@ -629,11 +630,13 @@ await playSolo('memory', '.memory-screen', 'v4-solo-memory.png');
 /* ---- 6c. Solo Merge Up + rematch + exit ---- */
 await playSolo('merge', '.merge-screen', 'v4-solo-merge.png');
 {
-  for (const dir of ['left', 'up', 'right', 'down', 'left']) {
-    await A.page.locator(`.merge-arrow[data-merge-dir="${dir}"]`).click();
-    await sleep(210);
+  const cycle = ['left', 'up', 'right', 'down'];
+  let st = await readMerge(A.page);
+  for (let i = 0; i < 28 && (st.score === 0 || i < 2); i++) {
+    await A.page.locator(`.merge-arrow[data-merge-dir="${cycle[i % cycle.length]}"]`).click();
+    await sleep(200);
+    st = await readMerge(A.page);
   }
-  const st = await readMerge(A.page);
   log('solo merge after moves:', { score: st.score, best: st.best });
   assert(st.score > 0, 'solo merge scores by merging');
   await A.page.locator('[data-merge-stop]').click();

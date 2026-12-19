@@ -21,7 +21,8 @@
     "test:e2e": "node scripts/e2e.mjs",
     "test:new-games": "node scripts/new-games-e2e.mjs",
     "test:arcade": "node scripts/arcade-games-e2e.mjs",
-    "test:wave4": "node scripts/solo-v4-e2e.mjs"
+    "test:wave4": "node scripts/solo-v4-e2e.mjs",
+    "test:solo-cpu": "node scripts/solo-cpu-e2e.mjs"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.1.0",

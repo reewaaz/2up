@@ -14,8 +14,8 @@ Head-to-head party games for two people on two phones. Share a link or a 4-lette
 | 🌈 **Color Echo** | Simon-style memory race, first to 3. Watch a glowing 4-pad sequence with musical notes, repeat it before your rival; lengths grow 3 → 4 → 5… Wrong pad = out for the round. |
 | 🧩 **Grid Grab** | Turn-based 4×4 connect-3 duel, first to 2 rounds. Claim a tile per turn (9-second shot clock), line up three in a row; board-full/timeout falls back to tile count. |
 | ✊ **Showdown** | Rock-paper-scissors, first to 3. Pick a hand before the 6-second timer, slam-in reveal, ties replay, AFK gives the round away. |
-| 💣 **Tank Tussle** | Turn-based artillery duel, best of 3. Drag back to set angle & power, lob shells over procedural hills with changing wind. Direct hits or splash damage; 20-second turns, 90-second rounds, HP tiebreak on time. |
-| 🐦 **Fowl Play** | Angry Birds-style tower-toppling race, first to 2. Both phones fling 3 birds at identical towers of pigs, wood & stone — hit a support and everything it holds tumbles. Most pigs down (then fewest birds used) wins the round. |
+| 💣 **Tank Tussle** | Turn-based artillery duel, best of 3. Drag back to set angle & power, lob shells over procedural hills with changing wind. Direct hits or splash damage; 20-second turns, 90-second rounds, HP tiebreak on time. Playable **solo vs CPU**. |
+| 🐦 **Fowl Play** | Angry Birds-style tower-toppling race, first to 2. Both phones fling 3 birds at identical towers of pigs, wood & stone — hit a support and everything it holds tumbles. Most pigs down (then fewest birds used) wins the round. Playable **solo vs CPU**. |
 | 🫧 **Bubble Breaker** | 45-second score race on identical seeded 8×10 bubble boards. Tap any connected group of 2+ same-colour bubbles to pop them; bubbles fall and empty columns collapse. Big groups score big; most points wins (bubble count is the tiebreak). Also playable **solo** as a 45-second high-score run. |
 | 🔢 **Merge Up** | 2048-style sliding tile puzzle on two independent boards (same 2-minute clock) — swipe, use arrow keys, or tap the on-screen pad to merge equal numbers; highest score wins (best tile breaks ties), or hit STOP to bank your run. Also playable **solo**. |
 | 🎴 **Memory Match** | One shared 4×4 board of eight icon pairs, players alternate flipping two cards. A match stays face-up and keeps the turn; a miss flips back and passes the turn. Most pairs wins (fewer flips breaks ties). Hidden cards never leak to the client. Also playable **solo**. |
@@ -25,11 +25,14 @@ Plus: **🎲 Surprise Me** random game picker for the host, a **series leader cr
 
 ## 🎮 Solo arcade
 
-Tap **PLAY SOLO** on the landing screen — no room code, no second phone. Three games are solo-ready: **Bubble Breaker**, **Merge Up** and **Memory Match** (also shown with a `1P` badge in duo lobbies).
+Tap **PLAY SOLO** on the landing screen — no room code, no second phone. **Five games are solo-ready**:
 
-- Solo runs use the same authoritative engine as duo play: `Room.solo` skips slot 2, starts instantly (no countdown), and restarts immediately on **Run it back**.
-- Each game ends on its natural finish (board cleared, no moves left, STOP run, or the 45s / 2:00 clock) and shows a solo winner screen with your score plus a **local personal best** stored in `localStorage` (`twoup.soloBest.v1`).
-- Solo only markets the games flagged `solo: true` in the catalog; the Node server and the serverless Pages host share the same rules.
+- **Vs CPU (built-in bot rival):** **Tank Tussle** and **Fowl Play**. The CPU plays slot 2 inside the authoritative engine and appears in the normal duel header, rival strip and final cards as 🤖 CPU; the series strip tracks You vs CPU across rematches (reset when you change game).
+  - *Tank Tussle CPU:* scans legal angle/power arcs against the live terrain and wind; takes its best hit about 52% of the time, otherwise lands a near miss (sometimes small splash). It thinks for 1.0–1.6s before firing.
+  - *Fowl Play CPU:* scans slingshot arcs against its own copy of the current tower; lands a best shot about 55% of the time, otherwise drops short. It starts 1.5–2.0s into each round and reloads about 2.4–3s after each bird, so quick accurate play beats it.
+- **High-score runs:** **Bubble Breaker**, **Merge Up** and **Memory Match** (also shown with a `1P` badge in duo lobbies) — finish a board or beat the clock and chase a **local personal best** stored in `localStorage` (`twoup.soloBest.v1`).
+
+Solo runs use the same authoritative engine as duo play: `Room.solo` skips the second human seat, starts instantly (no countdown), and restarts immediately on **Run it back**. Score-run ends on their natural finish (board cleared, no moves left, STOP run, or the 45s / 2:00 clock) and show the **NICE RUN.** winner card with personal bests, while CPU duels use the full rival winner card. Only games flagged `solo: true` appear in Solo mode; the Node server and the serverless Pages host share the same rules.
 
 **The whole app is a single-viewport shell with no vertical page scrolling:** landing, lobby, countdown, every game and both winner screens lock to `100dvh` with `body` overflow hidden. On the landing/entry screen the layout compacts on shorter phones (hero chips hide below 720px tall); the duo lobby keeps its header, matchup, lock-in button and leave link fixed while only the game-card picker scrolls inside its own panel.
 
@@ -163,6 +166,7 @@ Built with `npm run build:pages` into `docs/` (`VITE_STATIC_ONLINE=1`, base `/2u
 | `npm run test:new-games` | Drives the first arcade wave end-to-end (Surprise Me, Mind Match, Color Echo, Grid Grab, Showdown, series crown) |
 | `npm run test:arcade` | Drives the physics/puzzle wave end-to-end (Tank Tussle best-of-3 with computed artillery shots, Fowl Play two-shot tower clears, Bubble Breaker full dual-board pop race) — supports `ONLY=bubble,tank,sling` |
 | `npm run test:wave4` | Drives Drop Four (two scripted rounds), Memory Match (shared board, hidden-card leak check), Merge Up (slides, swipe, STOP) plus the full solo flow for Bubble / Memory / Merge, personal bests and non-scroll checks at 390×844 and 360×640 |
+| `npm run test:solo-cpu` | Solo vs CPU: Tank Tussle best-of-3 against the artillery bot (computed human shots, CPU turn timing, 2-card winner vs 🤖 CPU) and Fowl Play against the slingshot bot |
 | `npm run validate:shared` | Content + pure-logic integrity checks (quiz/doodle/mind pools, hints, fuzzy matching, catalog, Web Crypto helpers, terrain fairness, tower collapse closure, bubble gravity solver, merge slides, memory deck, Drop Four lines) |
 | `node scripts/doodle-sync-test.mjs` | Two touch phones draw & solve two rounds; checks stroke sync in both directions (supports `DROP_B_DRAW=1` to prove self-healing) |
 | `node scripts/serve-docs.mjs` | Preview the built `docs/` at http://127.0.0.1:4100/2up/ |
