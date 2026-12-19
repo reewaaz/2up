@@ -5,6 +5,18 @@ import {
   BUBBLE_ROUND_MS,
   COUNTDOWN_MS,
   DOODLE_CHOOSE_MS,
+  DROP4_COLS,
+  DROP4_RESULT_MS,
+  DROP4_ROUND_MS,
+  DROP4_ROWS,
+  DROP4_TARGET_WINS,
+  DROP4_TURN_MS,
+  MEMORY_MATCH_MS,
+  MEMORY_MISS_MS,
+  MEMORY_PAIRS,
+  MERGE_ROUND_MS,
+  MERGE_SIZE,
+  SOLO_GAMES,
   DOODLE_DRAW_MS,
   DOODLE_REVEAL_MS,
   DOODLE_TOTAL_ROUNDS,
@@ -58,11 +70,21 @@ import {
   bubbleHasMoves,
   clamp,
   createBubbleGrid,
+  createMemoryDeck,
   createTankTerrain,
+  drop4ColumnFull,
+  drop4Counts,
+  drop4Drop,
+  drop4FindLine,
+  drop4IsFull,
   formatRoomCode,
   getDoodleHintLevel,
   hintPattern,
   isGuessCorrect,
+  mergeBestTile,
+  mergeCanMove,
+  mergeEmptyCells,
+  mergeMove,
   otherSlot,
   pickDoodleOptions,
   pickMindPrompts,
@@ -75,6 +97,7 @@ import {
   simulateSlingShot,
   simulateTankShot,
   slotIndex,
+  type CreateRoomPayload,
   type ClientToServerEvents,
   type DoodleOption,
   type DoodleRoundResult,
@@ -85,10 +108,15 @@ import {
   type GameAction,
   type GameId,
   type GuessBubble,
+  type MergeDir,
   type MindPromptOption,
   type ProfilePayload,
   type PublicBubbleState,
   type PublicDoodleState,
+  type PublicDrop4Result,
+  type PublicDrop4State,
+  type PublicMemoryState,
+  type PublicMergeState,
   type PublicSlingResult,
   type PublicSlingState,
   type PublicEchoResult,
@@ -314,7 +342,50 @@ interface BubbleInternal {
   remainingMs: number;
   cols: number;
   rows: number;
+  solo: boolean;
   players: [BubblePlayerInternal, BubblePlayerInternal];
+}
+
+interface MergePlayerInternal {
+  grid: number[];
+  score: number;
+  best: number;
+  moves: number;
+  done: boolean;
+}
+
+interface MergeInternal {
+  gameId: 'merge';
+  remainingMs: number;
+  solo: boolean;
+  players: [MergePlayerInternal, MergePlayerInternal];
+}
+
+interface MemoryInternal {
+  gameId: 'memory';
+  solo: boolean;
+  deck: number[];
+  matched: boolean[];
+  first: number | null;
+  second: number | null;
+  phase: 'play' | 'reveal';
+  revealMs: number;
+  turnSlot: Slot;
+  pairs: [number, number];
+  flips: [number, number];
+}
+
+interface Drop4Internal {
+  gameId: 'drop4';
+  phase: 'play' | 'result';
+  cells: number[];
+  roundsWon: [number, number];
+  roundIndex: number;
+  turnSlot: Slot;
+  turnRemainingMs: number;
+  roundRemainingMs: number;
+  remainingMs: number;
+  result: PublicDrop4Result | null;
 }
 
 type InternalGame =
@@ -328,7 +399,10 @@ type InternalGame =
   | RpsInternal
   | TankInternal
   | SlingInternal
-  | BubbleInternal;
+  | BubbleInternal
+  | MergeInternal
+  | MemoryInternal
+  | Drop4Internal;
 
 interface GameOverInternal {
   gameId: GameId;
@@ -341,6 +415,8 @@ export interface Room {
   code: string;
   hostSlot: Slot;
   players: [ServerPlayer | null, ServerPlayer | null];
+  /** Single-player room: no slot 2, starts immediately, solo-capable games only. */
+  solo: boolean;
   gameId: GameId | null;
   phase: RoomPhase;
   countdownMs: number;
@@ -1828,13 +1904,14 @@ function bubbleFreshPlayer(grid: number[]): BubblePlayerInternal {
   return { grid: [...grid], score: 0, popped: 0, done: false };
 }
 
-function createBubbleGame(): BubbleInternal {
+function createBubbleGame(solo = false): BubbleInternal {
   const grid = createBubbleGrid(secureRandomInt(1_000_000_000), BUBBLE_COLS, BUBBLE_ROWS);
   return {
     gameId: 'bubble',
     remainingMs: BUBBLE_ROUND_MS,
     cols: BUBBLE_COLS,
     rows: BUBBLE_ROWS,
+    solo,
     players: [bubbleFreshPlayer(grid), bubbleFreshPlayer(grid)],
   };
 }
@@ -1842,6 +1919,10 @@ function createBubbleGame(): BubbleInternal {
 function finishBubble(room: Room, g: BubbleInternal): void {
   const a = g.players[0];
   const b = g.players[1];
+  if (g.solo) {
+    finishGame(room, 1, [a.score, 0], [`${a.popped} bubbles popped`, `best run ${a.score}`]);
+    return;
+  }
   let winner: Slot | null = null;
   if (a.score !== b.score) winner = a.score > b.score ? 1 : 2;
   else if (a.popped !== b.popped) winner = a.popped > b.popped ? 1 : 2;
@@ -1854,6 +1935,7 @@ function finishBubble(room: Room, g: BubbleInternal): void {
 }
 
 function bubblePop(room: Room, g: BubbleInternal, slot: Slot, rawIndex: unknown): void {
+  if (g.solo && slot !== 1) return;
   const p = g.players[slotIndex(slot)];
   if (!p || p.done) return;
   const index = Number(rawIndex);
@@ -1863,7 +1945,13 @@ function bubblePop(room: Room, g: BubbleInternal, slot: Slot, rawIndex: unknown)
   p.grid = res.grid;
   p.popped += res.popped;
   p.score += res.points;
-  if (!bubbleHasMoves(p.grid, g.cols, g.rows)) p.done = true;
+  if (!bubbleHasMoves(p.grid, g.cols, g.rows)) {
+    p.done = true;
+    if (g.solo) {
+      finishBubble(room, g);
+      return;
+    }
+  }
   if (g.players[0].done && g.players[1].done) {
     finishBubble(room, g);
     return;
@@ -1889,11 +1977,370 @@ function buildBubblePublic(g: BubbleInternal, slot: Slot): PublicBubbleState {
     rows: g.rows,
     board: [...you.grid],
     score: you.score,
-    oppScore: opp.score,
+    oppScore: g.solo ? 0 : opp.score,
     popped: you.popped,
-    oppPopped: opp.popped,
+    oppPopped: g.solo ? 0 : opp.popped,
     done: you.done,
-    oppDone: opp.done,
+    oppDone: g.solo ? false : opp.done,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Merge Up                                                             */
+/* ------------------------------------------------------------------ */
+
+function mergeSpawnTile(grid: number[]): void {
+  const empty = mergeEmptyCells(grid);
+  if (!empty.length) return;
+  const cell = empty[secureRandomInt(empty.length)];
+  grid[cell] = secureRandomInt(10) === 0 ? 4 : 2;
+}
+
+function makeMergePlayer(): MergePlayerInternal {
+  const grid = new Array<number>(MERGE_SIZE * MERGE_SIZE).fill(0);
+  mergeSpawnTile(grid);
+  mergeSpawnTile(grid);
+  return { grid, score: 0, best: mergeBestTile(grid), moves: 0, done: false };
+}
+
+function createMergeGame(solo = false): MergeInternal {
+  return {
+    gameId: 'merge',
+    remainingMs: MERGE_ROUND_MS,
+    solo,
+    players: [makeMergePlayer(), makeMergePlayer()],
+  };
+}
+
+function finishMerge(room: Room, g: MergeInternal): void {
+  const a = g.players[0];
+  const b = g.players[1];
+  if (g.solo) {
+    finishGame(room, 1, [a.score, 0], [`best tile ${a.best}`, `${a.moves} moves`]);
+    return;
+  }
+  let winner: Slot | null = null;
+  if (a.score !== b.score) winner = a.score > b.score ? 1 : 2;
+  else if (a.best !== b.best) winner = a.best > b.best ? 1 : 2;
+  finishGame(
+    room,
+    winner,
+    [a.score, b.score],
+    [`best tile ${a.best}`, `best tile ${b.best}`],
+  );
+}
+
+function mergeAction(room: Room, g: MergeInternal, slot: Slot, rawDir: unknown): void {
+  if (g.solo && slot !== 1) return;
+  const p = g.players[slotIndex(slot)];
+  if (!p || p.done) return;
+  if (rawDir !== 'left' && rawDir !== 'right' && rawDir !== 'up' && rawDir !== 'down') return;
+  const res = mergeMove(p.grid, rawDir as MergeDir, MERGE_SIZE);
+  if (!res.moved) return;
+  p.grid = res.grid;
+  p.score += res.gained;
+  p.moves += 1;
+  mergeSpawnTile(p.grid);
+  p.best = Math.max(p.best, mergeBestTile(p.grid));
+  if (!mergeCanMove(p.grid, MERGE_SIZE)) p.done = true;
+  if (g.solo) {
+    if (p.done) {
+      finishMerge(room, g);
+      return;
+    }
+    room.dirty = true;
+    return;
+  }
+  if (g.players[0].done && g.players[1].done) {
+    finishMerge(room, g);
+    return;
+  }
+  room.dirty = true;
+}
+
+function mergeStop(room: Room, g: MergeInternal, slot: Slot): void {
+  if (g.solo && slot !== 1) return;
+  const p = g.players[slotIndex(slot)];
+  if (!p || p.done) return;
+  p.done = true;
+  if (g.solo || (g.players[0].done && g.players[1].done)) {
+    finishMerge(room, g);
+    return;
+  }
+  room.dirty = true;
+}
+
+function tickMerge(room: Room, g: MergeInternal, dt: number): void {
+  g.remainingMs -= dt;
+  if (g.remainingMs <= 0) {
+    g.remainingMs = 0;
+    finishMerge(room, g);
+  }
+}
+
+function buildMergePublic(g: MergeInternal, slot: Slot): PublicMergeState {
+  const you = g.players[slotIndex(slot)];
+  const opp = g.players[slotIndex(otherSlot(slot))];
+  return {
+    gameId: 'merge',
+    remainingMs: Math.max(0, Math.round(g.remainingMs)),
+    grid: [...you.grid],
+    score: you.score,
+    best: you.best,
+    moves: you.moves,
+    done: you.done,
+    oppScore: g.solo ? 0 : opp.score,
+    oppBest: g.solo ? 0 : opp.best,
+    oppDone: g.solo ? false : opp.done,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Memory Match                                                         */
+/* ------------------------------------------------------------------ */
+
+function createMemoryGame(solo = false): MemoryInternal {
+  const deck = createMemoryDeck(MEMORY_PAIRS, (n) => secureRandomInt(n));
+  return {
+    gameId: 'memory',
+    solo,
+    deck,
+    matched: new Array<boolean>(MEMORY_PAIRS * 2).fill(false),
+    first: null,
+    second: null,
+    phase: 'play',
+    revealMs: 0,
+    turnSlot: 1,
+    pairs: [0, 0],
+    flips: [0, 0],
+  };
+}
+
+function memoryFlip(room: Room, g: MemoryInternal, slot: Slot, rawIndex: unknown): void {
+  if (g.phase !== 'play') return;
+  if (g.solo && slot !== 1) return;
+  if (!g.solo && slot !== g.turnSlot) return;
+  const index = Number(rawIndex);
+  if (!Number.isInteger(index) || index < 0 || index >= g.deck.length) return;
+  if (g.matched[index] || g.first === index) return;
+  if (g.first === null) {
+    g.first = index;
+    g.flips[slotIndex(slot)] += 1;
+    room.dirty = true;
+    return;
+  }
+  if (g.second !== null) return;
+  g.second = index;
+  g.flips[slotIndex(slot)] += 1;
+  const match = g.deck[g.first] === g.deck[index];
+  g.phase = 'reveal';
+  g.revealMs = match ? MEMORY_MATCH_MS : MEMORY_MISS_MS;
+  room.dirty = true;
+}
+
+function finishMemory(room: Room, g: MemoryInternal): void {
+  if (g.solo) {
+    const score = Math.max(0, 1000 + g.pairs[0] * 100 - g.flips[0] * 5);
+    finishGame(room, 1, [score, 0], [`${MEMORY_PAIRS} pairs · ${g.flips[0]} flips`, 'solo run']);
+    return;
+  }
+  let winner: Slot | null = null;
+  if (g.pairs[0] !== g.pairs[1]) winner = g.pairs[0] > g.pairs[1] ? 1 : 2;
+  else if (g.flips[0] !== g.flips[1]) winner = g.flips[0] < g.flips[1] ? 1 : 2;
+  finishGame(
+    room,
+    winner,
+    [g.pairs[0], g.pairs[1]],
+    [`${g.pairs[0]} pairs · ${g.flips[0]} flips`, `${g.pairs[1]} pairs · ${g.flips[1]} flips`],
+  );
+}
+
+function tickMemory(room: Room, g: MemoryInternal, dt: number): void {
+  if (g.phase !== 'reveal') return;
+  g.revealMs -= dt;
+  if (g.revealMs > 0) return;
+  const a = g.first;
+  const b = g.second;
+  g.revealMs = 0;
+  g.first = null;
+  g.second = null;
+  g.phase = 'play';
+  if (a !== null && b !== null && g.deck[a] === g.deck[b]) {
+    g.matched[a] = true;
+    g.matched[b] = true;
+    g.pairs[slotIndex(g.turnSlot)] += 1;
+    room.dirty = true;
+    if (g.matched.every(Boolean)) finishMemory(room, g);
+    return;
+  }
+  if (!g.solo) g.turnSlot = otherSlot(g.turnSlot);
+  room.dirty = true;
+}
+
+function buildMemoryPublic(g: MemoryInternal, _slot: Slot): PublicMemoryState {
+  const cards = g.deck.map((icon, i) => (g.matched[i] || i === g.first || i === g.second ? icon : -1));
+  const revealed: number[] = [];
+  if (g.first !== null) revealed.push(g.first);
+  if (g.second !== null) revealed.push(g.second);
+  return {
+    gameId: 'memory',
+    phase: g.phase,
+    remainingMs: Math.max(0, Math.round(g.revealMs)),
+    cards,
+    matched: [...g.matched],
+    revealed,
+    turnSlot: g.turnSlot,
+    pairs: [g.pairs[0], g.pairs[1]],
+    flips: [g.flips[0], g.flips[1]],
+    totalPairs: MEMORY_PAIRS,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Drop Four                                                            */
+/* ------------------------------------------------------------------ */
+
+function drop4FreshRound(g: Drop4Internal): void {
+  const played = g.roundsWon[0] + g.roundsWon[1];
+  g.roundIndex = Math.min(3, played + 1);
+  g.turnSlot = played % 2 === 0 ? 1 : 2;
+  g.cells = new Array<number>(DROP4_COLS * DROP4_ROWS).fill(0);
+  g.phase = 'play';
+  g.turnRemainingMs = DROP4_TURN_MS;
+  g.roundRemainingMs = DROP4_ROUND_MS;
+  g.remainingMs = 0;
+  g.result = null;
+}
+
+function createDrop4Game(): Drop4Internal {
+  const g: Drop4Internal = {
+    gameId: 'drop4',
+    phase: 'play',
+    cells: [],
+    roundsWon: [0, 0],
+    roundIndex: 1,
+    turnSlot: 1,
+    turnRemainingMs: DROP4_TURN_MS,
+    roundRemainingMs: DROP4_ROUND_MS,
+    remainingMs: 0,
+    result: null,
+  };
+  drop4FreshRound(g);
+  return g;
+}
+
+function drop4Action(room: Room, g: Drop4Internal, slot: Slot, rawCol: unknown): void {
+  if (g.phase !== 'play' || slot !== g.turnSlot) return;
+  const col = Number(rawCol);
+  if (!Number.isInteger(col) || col < 0 || col >= DROP4_COLS) return;
+  if (drop4ColumnFull(g.cells, col, DROP4_COLS, DROP4_ROWS)) return;
+  const drop = drop4Drop(g.cells, col, DROP4_COLS, DROP4_ROWS);
+  if (!drop) return;
+  const cells = [...g.cells];
+  cells[drop.row * DROP4_COLS + col] = slot;
+  g.cells = cells;
+  const line = drop4FindLine(cells, drop.row, col, slot, DROP4_COLS, DROP4_ROWS);
+  if (line) {
+    g.roundsWon[slotIndex(slot)] += 1;
+    g.phase = 'result';
+    g.result = {
+      winnerSlot: slot,
+      tie: false,
+      reason: 'connect',
+      line,
+      counts: drop4Counts(cells),
+    };
+    g.remainingMs = DROP4_RESULT_MS;
+    g.turnRemainingMs = 0;
+    g.roundRemainingMs = 0;
+    room.dirty = true;
+    return;
+  }
+  if (drop4IsFull(cells)) {
+    g.phase = 'result';
+    g.result = {
+      winnerSlot: null,
+      tie: true,
+      reason: 'full',
+      line: null,
+      counts: drop4Counts(cells),
+    };
+    g.remainingMs = DROP4_RESULT_MS;
+    g.turnRemainingMs = 0;
+    g.roundRemainingMs = 0;
+    room.dirty = true;
+    return;
+  }
+  g.turnSlot = otherSlot(g.turnSlot);
+  g.turnRemainingMs = DROP4_TURN_MS;
+  room.dirty = true;
+}
+
+function tickDrop4(room: Room, g: Drop4Internal, dt: number): void {
+  if (g.phase === 'result') {
+    g.remainingMs -= dt;
+    if (g.remainingMs > 0) return;
+    g.remainingMs = 0;
+    if (g.roundsWon[0] >= DROP4_TARGET_WINS || g.roundsWon[1] >= DROP4_TARGET_WINS) {
+      const winner: Slot = g.roundsWon[0] > g.roundsWon[1] ? 1 : 2;
+      finishGame(
+        room,
+        winner,
+        [g.roundsWon[0], g.roundsWon[1]],
+        [`${g.roundsWon[0]} rounds won`, `${g.roundsWon[1]} rounds won`],
+      );
+    } else {
+      drop4FreshRound(g);
+      room.dirty = true;
+    }
+    return;
+  }
+
+  g.turnRemainingMs -= dt;
+  g.roundRemainingMs -= dt;
+  if (g.roundRemainingMs <= 0) {
+    const counts = drop4Counts(g.cells);
+    const winner: Slot | null = counts[0] === counts[1] ? null : counts[0] > counts[1] ? 1 : 2;
+    if (winner) g.roundsWon[slotIndex(winner)] += 1;
+    g.phase = 'result';
+    g.result = {
+      winnerSlot: winner,
+      tie: winner === null,
+      reason: 'timeout',
+      line: null,
+      counts,
+    };
+    g.remainingMs = DROP4_RESULT_MS;
+    g.turnRemainingMs = 0;
+    g.roundRemainingMs = 0;
+    room.dirty = true;
+    return;
+  }
+  if (g.turnRemainingMs <= 0) {
+    g.turnSlot = otherSlot(g.turnSlot);
+    g.turnRemainingMs = DROP4_TURN_MS;
+    room.dirty = true;
+  }
+}
+
+function buildDrop4Public(g: Drop4Internal): PublicDrop4State {
+  return {
+    gameId: 'drop4',
+    phase: g.phase,
+    cells: [...g.cells],
+    roundsWon: [g.roundsWon[0], g.roundsWon[1]],
+    roundIndex: g.roundIndex,
+    turnSlot: g.turnSlot,
+    turnRemainingMs: Math.max(0, Math.round(g.turnRemainingMs)),
+    roundRemainingMs: Math.max(0, Math.round(g.roundRemainingMs)),
+    remainingMs: Math.max(0, Math.round(g.remainingMs)),
+    result: g.result
+      ? {
+          ...g.result,
+          line: g.result.line ? [...g.result.line] : null,
+          counts: [g.result.counts[0], g.result.counts[1]],
+        }
+      : null,
   };
 }
 
@@ -1946,13 +2393,15 @@ export class GameHub {
     };
   }
 
-  createRoom(profile: Partial<ProfilePayload>): { room: Room; player: ServerPlayer } | { error: string } {
+  createRoom(profile: Partial<CreateRoomPayload>): { room: Room; player: ServerPlayer } | { error: string } {
     if (this.rooms.size >= ROOM_CAP) return { error: 'Server is packed right now. Try again in a minute.' };
     const code = this.generateCode();
+    const solo = profile?.solo === true;
     const room: Room = {
       code,
       hostSlot: 1,
       players: [null, null],
+      solo,
       gameId: null,
       phase: 'lobby',
       countdownMs: 0,
@@ -1975,6 +2424,7 @@ export class GameHub {
     if (!code) return { error: 'Enter a room code first.' };
     const room = this.rooms.get(code);
     if (!room) return { error: 'No room with that code. Double-check the letters.' };
+    if (room.solo) return { error: 'That room is a solo run — start your own from the home screen.' };
     const first = room.players[0];
     const second = room.players[1];
     if (first && second) return { error: 'That room already has two players.' };
@@ -2013,6 +2463,15 @@ export class GameHub {
     return !!(a && b && a.connected && a.socketId && b.connected && b.socketId);
   }
 
+  /** Solo rooms only need the one player; duo rooms need both seats bound. */
+  canRunRoom(room: Room): boolean {
+    if (room.solo) {
+      const p = room.players[0];
+      return !!(p && p.connected && p.socketId);
+    }
+    return this.bothConnected(room);
+  }
+
   /** Called after a socket is bound to a player (create, join, rejoin). */
   playerAttached(room: Room, _player: ServerPlayer): void {
     room.dirty = true;
@@ -2031,6 +2490,13 @@ export class GameHub {
   }
 
   private maybeAutoStart(room: Room): void {
+    if (room.solo) {
+      const p = room.players[0];
+      if (!p || !p.connected || !p.socketId) return;
+      if (room.phase === 'lobby' && room.gameId && p.ready) this.startGame(room);
+      else if (room.phase === 'gameover' && room.rematchVotes[0]) this.startGame(room);
+      return;
+    }
     const [a, b] = room.players;
     if (!a || !b || !a.connected || !b.connected || !a.socketId || !b.socketId) return;
     if (room.phase === 'lobby' && room.gameId && a.ready && b.ready) {
@@ -2089,7 +2555,16 @@ export class GameHub {
         room.game = createSlingGame();
         break;
       case 'bubble':
-        room.game = createBubbleGame();
+        room.game = createBubbleGame(room.solo);
+        break;
+      case 'merge':
+        room.game = createMergeGame(room.solo);
+        break;
+      case 'memory':
+        room.game = createMemoryGame(room.solo);
+        break;
+      case 'drop4':
+        room.game = createDrop4Game();
         break;
     }
     room.dirty = true;
@@ -2098,6 +2573,7 @@ export class GameHub {
   setGame(room: Room, slot: Slot, gameId: unknown): void {
     if (room.phase !== 'lobby' || slot !== room.hostSlot) return;
     if (typeof gameId !== 'string' || !GAMES.some((g) => g.id === gameId)) return;
+    if (room.solo && !SOLO_GAMES.some((g) => g.id === gameId)) return;
     if (room.gameId === gameId) return;
     room.gameId = gameId as GameId;
     for (const p of room.players) if (p) p.ready = false;
@@ -2208,6 +2684,18 @@ export class GameHub {
         break;
       case 'bubble:pop':
         if (g.gameId === 'bubble') bubblePop(room, g, slot, action.index);
+        break;
+      case 'merge:move':
+        if (g.gameId === 'merge') mergeAction(room, g, slot, action.dir);
+        break;
+      case 'merge:stop':
+        if (g.gameId === 'merge') mergeStop(room, g, slot);
+        break;
+      case 'memory:flip':
+        if (g.gameId === 'memory') memoryFlip(room, g, slot, action.index);
+        break;
+      case 'drop4:drop':
+        if (g.gameId === 'drop4') drop4Action(room, g, slot, action.col);
         break;
       default:
         return;
@@ -2336,6 +2824,15 @@ export class GameHub {
         case 'bubble':
           game = buildBubblePublic(g, slot);
           break;
+        case 'merge':
+          game = buildMergePublic(g, slot);
+          break;
+        case 'memory':
+          game = buildMemoryPublic(g, slot);
+          break;
+        case 'drop4':
+          game = buildDrop4Public(g);
+          break;
       }
     }
 
@@ -2352,6 +2849,7 @@ export class GameHub {
       code: room.code,
       phase: room.phase,
       hostSlot: room.hostSlot,
+      solo: room.solo,
       gameId: room.gameId,
       youSlot: slot,
       players,
@@ -2402,6 +2900,15 @@ export class GameHub {
       case 'bubble':
         tickBubble(room, g, dt);
         break;
+      case 'merge':
+        tickMerge(room, g, dt);
+        break;
+      case 'memory':
+        tickMemory(room, g, dt);
+        break;
+      case 'drop4':
+        tickDrop4(room, g, dt);
+        break;
     }
   }
 
@@ -2427,7 +2934,7 @@ export class GameHub {
       }
 
       if (room.phase === 'playing' && room.game) {
-        if (!this.bothConnected(room)) continue;
+        if (!this.canRunRoom(room)) continue;
         this.tickGame(room, TICK_MS);
         const g = room.game;
         const fastStream = g !== null && g.gameId === 'tap' && g.phase === 'tap';

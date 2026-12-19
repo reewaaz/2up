@@ -32,6 +32,7 @@ interface FloatingPop {
 export function BubbleBreaker({ room, game }: { room: PublicRoom; game: PublicBubbleState }) {
   const youSlot = room.youSlot;
   const youIdx = youSlot - 1;
+  const solo = room.solo;
   const youPlayer = room.players.find((p) => p.slot === youSlot);
   const oppPlayer = room.players.find((p) => p.slot !== youSlot);
   const remaining = useRemaining(game.remainingMs, `bubble-${room.code}`);
@@ -84,8 +85,12 @@ export function BubbleBreaker({ room, game }: { room: PublicRoom; game: PublicBu
   const scoreShown = opt ? Math.max(game.score, opt.scoreShown) : game.score;
   const totalCells = game.cols * game.rows;
   const scores: [number, number] = [0, 0];
-  scores[youIdx] = scoreShown;
-  scores[1 - youIdx] = game.oppScore;
+  if (solo) {
+    scores[0] = scoreShown;
+  } else {
+    scores[youIdx] = scoreShown;
+    scores[1 - youIdx] = game.oppScore;
+  }
   const canPlay = !game.done;
 
   const popAt = (index: number) => {
@@ -147,6 +152,7 @@ export function BubbleBreaker({ room, game }: { room: PublicRoom; game: PublicBu
         players={room.players}
         youSlot={youSlot}
         scores={scores}
+        solo={solo}
         centerTop={`${Math.ceil(remaining / 1000)}s LEFT`}
         centerBottom={
           <div className={`mini-bar ${timeFrac < 0.25 ? 'is-low' : ''}`}>
@@ -156,7 +162,7 @@ export function BubbleBreaker({ room, game }: { room: PublicRoom; game: PublicBu
       />
 
       <main className="bubble-main">
-        <div className="bubble-strip">
+        <div className={`bubble-strip ${solo ? 'is-solo' : ''}`}>
           <div className={`bubble-side bubble-side-p${youSlot} is-you`}>
             <span className={`bubble-av av-p${youSlot}`}>{youPlayer?.icon}</span>
             <div className="bubble-side-info">
@@ -167,16 +173,18 @@ export function BubbleBreaker({ room, game }: { room: PublicRoom; game: PublicBu
             </div>
             <b className="bubble-side-count">{poppedShown}</b>
           </div>
-          <div className={`bubble-side bubble-side-p${youSlot === 1 ? 2 : 1} ${game.oppDone ? 'is-finished' : ''}`}>
-            <span className="bubble-side-info">
-              <span className="bubble-side-name">{oppPlayer?.name ?? 'RIVAL'}</span>
-              <div className="bubble-side-bar">
-                <i style={{ width: `${Math.min(100, (game.oppPopped / totalCells) * 100)}%` }} />
-              </div>
-            </span>
-            <b className="bubble-side-count">{game.oppPopped}</b>
-            <span className={`bubble-av av-p${youSlot === 1 ? 2 : 1}`}>{oppPlayer?.icon}</span>
-          </div>
+          {!solo && (
+            <div className={`bubble-side bubble-side-p${youSlot === 1 ? 2 : 1} ${game.oppDone ? 'is-finished' : ''}`}>
+              <span className="bubble-side-info">
+                <span className="bubble-side-name">{oppPlayer?.name ?? 'RIVAL'}</span>
+                <div className="bubble-side-bar">
+                  <i style={{ width: `${Math.min(100, (game.oppPopped / totalCells) * 100)}%` }} />
+                </div>
+              </span>
+              <b className="bubble-side-count">{game.oppPopped}</b>
+              <span className={`bubble-av av-p${youSlot === 1 ? 2 : 1}`}>{oppPlayer?.icon}</span>
+            </div>
+          )}
         </div>
 
         <div className={`bubble-board-wrap ${game.done ? 'is-done' : ''}`}>
@@ -232,7 +240,7 @@ export function BubbleBreaker({ room, game }: { room: PublicRoom; game: PublicBu
             ))}
           </div>
 
-          {game.done && !game.oppDone && (
+          {!solo && game.done && !game.oppDone && (
             <div className="bubble-wait">
               <span className="sticker sticker-acid rot-l">BOARD CLEARED!</span>
               <p>
@@ -248,11 +256,15 @@ export function BubbleBreaker({ room, game }: { room: PublicRoom; game: PublicBu
         </div>
 
         <p className="bubble-helper">
-          {game.done
-            ? game.oppDone
-              ? 'Both boards done — tallying up…'
-              : 'No moves left on your board. Hold tight.'
-            : 'Tap a connected group of 2+ same-color bubbles. Big groups score big.'}
+          {solo
+            ? game.done
+              ? 'No moves left — tallying up…'
+              : 'Solo run · Clear the board before the clock runs out. Big groups score big.'
+            : game.done
+              ? game.oppDone
+                ? 'Both boards done — tallying up…'
+                : 'No moves left on your board. Hold tight.'
+              : 'Tap a connected group of 2+ same-color bubbles. Big groups score big.'}
         </p>
       </main>
     </div>

@@ -2,7 +2,7 @@
 
 Head-to-head party games for two people on two phones. Share a link or a 4-letter room code, lock in, and settle it.
 
-**Eleven games, one session rivalry:**
+**Fourteen games — two phones or solo:**
 
 | Game | What happens |
 | --- | --- |
@@ -16,9 +16,22 @@ Head-to-head party games for two people on two phones. Share a link or a 4-lette
 | ✊ **Showdown** | Rock-paper-scissors, first to 3. Pick a hand before the 6-second timer, slam-in reveal, ties replay, AFK gives the round away. |
 | 💣 **Tank Tussle** | Turn-based artillery duel, best of 3. Drag back to set angle & power, lob shells over procedural hills with changing wind. Direct hits or splash damage; 20-second turns, 90-second rounds, HP tiebreak on time. |
 | 🐦 **Fowl Play** | Angry Birds-style tower-toppling race, first to 2. Both phones fling 3 birds at identical towers of pigs, wood & stone — hit a support and everything it holds tumbles. Most pigs down (then fewest birds used) wins the round. |
-| 🫧 **Bubble Breaker** | 45-second score race on identical seeded 8×10 bubble boards. Tap any connected group of 2+ same-colour bubbles to pop them; bubbles fall and empty columns collapse. Big groups score big; most points wins (bubble count is the tiebreak). |
+| 🫧 **Bubble Breaker** | 45-second score race on identical seeded 8×10 bubble boards. Tap any connected group of 2+ same-colour bubbles to pop them; bubbles fall and empty columns collapse. Big groups score big; most points wins (bubble count is the tiebreak). Also playable **solo** as a 45-second high-score run. |
+| 🔢 **Merge Up** | 2048-style sliding tile puzzle on two independent boards (same 2-minute clock) — swipe, use arrow keys, or tap the on-screen pad to merge equal numbers; highest score wins (best tile breaks ties), or hit STOP to bank your run. Also playable **solo**. |
+| 🎴 **Memory Match** | One shared 4×4 board of eight icon pairs, players alternate flipping two cards. A match stays face-up and keeps the turn; a miss flips back and passes the turn. Most pairs wins (fewer flips breaks ties). Hidden cards never leak to the client. Also playable **solo**. |
+| 🔴 **Drop Four** | Connect Four duel on a 7×6 board, best of 3 rounds. Tap a column to drop a disc; first to line up four (any direction) takes the round, with full-board/timeout fallbacks. 15-second turn clock, 60-second round clock. |
 
-Plus: **🎲 Surprise Me** random game picker for the host, a **series leader crown** on the winner screen once someone leads by 3+ wins, QR/link invites, rematch voting, pause-on-drop reconnect and a live "SERIES" tally across rematches and game swaps. Tank shells, tower collapses and bubble boards use deterministic simulations in `shared/src/arcade.ts` shared by the server (or browser host) and both phones, so trajectories and physics match frame-for-frame.
+Plus: **🎲 Surprise Me** random game picker for the host, a **series leader crown** on the winner screen once someone leads by 3+ wins, QR/link invites, rematch voting, pause-on-drop reconnect and a live "SERIES" tally across rematches and game swaps. Tank shells, tower collapses and bubble boards use deterministic simulations in `shared/src/arcade.ts` shared by the server (or browser host) and both phones, so trajectories and physics match frame-for-frame. Merge, Memory and Drop Four logic lives in pure shared helpers in `shared/src/party.ts`.
+
+## 🎮 Solo arcade
+
+Tap **PLAY SOLO** on the landing screen — no room code, no second phone. Three games are solo-ready: **Bubble Breaker**, **Merge Up** and **Memory Match** (also shown with a `1P` badge in duo lobbies).
+
+- Solo runs use the same authoritative engine as duo play: `Room.solo` skips slot 2, starts instantly (no countdown), and restarts immediately on **Run it back**.
+- Each game ends on its natural finish (board cleared, no moves left, STOP run, or the 45s / 2:00 clock) and shows a solo winner screen with your score plus a **local personal best** stored in `localStorage` (`twoup.soloBest.v1`).
+- Solo only markets the games flagged `solo: true` in the catalog; the Node server and the serverless Pages host share the same rules.
+
+**The whole app is a single-viewport shell with no vertical page scrolling:** landing, lobby, countdown, every game and both winner screens lock to `100dvh` with `body` overflow hidden. On the landing/entry screen the layout compacts on shorter phones (hero chips hide below 720px tall); the duo lobby keeps its header, matchup, lock-in button and leave link fixed while only the game-card picker scrolls inside its own panel.
 
 Built for phones: portrait-first, safe-area aware, installable PWA, synthesized WebAudio sound, `navigator.vibrate` haptics, and a Three.js backdrop of glossy floating shapes. Scores persist across rematches and game swaps in a room ("SERIES · Alex 2 — 1 Sam").
 
@@ -102,7 +115,9 @@ Built with `npm run build:pages` into `docs/` (`VITE_STATIC_ONLINE=1`, base `/2u
 
 - `web/src/lib/staticOnline.ts` exposes the same socket-shaped API the UI already uses, backed by MQTT topics (`twoup-online/v2/<CODE>/in|out`).
 - The host instantiates the exact same `GameHub` class from `server/src/room.ts` in the browser; guest browsers only send intents (`join`, actions, drawing chunks) and receive validated, personalized state. Rules cannot be bypassed by the guest.
-- Presence: guests send a 2-second ping; the host pauses the game and holds the seat if a guest goes quiet. Guests rejoin with their `sessionStorage` secret. The host announces `room:closed` on leave/pagehide.
+- Presence: guests send a 2-second ping; the host pauses the game and holds the seat if a guest goes quiet. Guests rejoin with their `sessionStorage` secret.
+- Resilience: brokers rotate the logical client id on reconnect and QoS 0 MQTT bursts can drop frames, so guests re-bind with the host after reconnecting and the host re-broadcasts the latest authoritative state once a second — a lost game-over or turn frame self-heals instead of freezing a phone.
+- The host announces `room:closed` on leave/pagehide.
 - Preview the static build locally with `node scripts/serve-docs.mjs` → http://127.0.0.1:4100/2up/.
 - Redeploy after changes: `npm run build:pages`, commit `docs/`, push. GitHub Pages is configured to serve `/docs` from `main`.
 
@@ -114,6 +129,7 @@ Built with `npm run build:pages` into `docs/` (`VITE_STATIC_ONLINE=1`, base `/2u
 │  ├─ types.ts
 │  ├─ logic.ts          scoring helpers, fuzzy guess matching, hint patterns, prompt/quiz pickers
 │  ├─ arcade.ts         Tank Tussle ballistics, Fowl Play topple sim, Bubble Breaker grid logic (server + client)
+│  ├─ party.ts          Merge Up 2048 slides, Memory deck shuffle, Drop Four gravity + win lines
 │  ├─ sling-data.ts     Three hand-built Fowl Play tower layouts with held/supported dependencies
 │  ├─ quiz-data.ts      121 trivia seeds across 8 categories
 │  ├─ doodle-data.ts    120 drawable prompts across 3 difficulty tiers
@@ -123,8 +139,8 @@ Built with `npm run build:pages` into `docs/` (`VITE_STATIC_ONLINE=1`, base `/2u
 │  └─ index.ts          Express static host + Socket.IO wiring + /healthz
 ├─ web/src/
 │  ├─ App.tsx           Socket lifecycle, session rejoin, screen switching, backdrops
-│  ├─ screens/          Landing, Lobby, Countdown, GameScreen, Winner
-│  ├─ games/            QuizClash, DoodleDash, TapBattle, QuickDraw, MindMatch, ColorEcho, GridGrab, Showdown, TankTussle, FowlPlay, BubbleBreaker
+│  ├─ screens/          Landing, SoloLobby, Lobby, Countdown, GameScreen, Winner
+│  ├─ games/            QuizClash, DoodleDash, TapBattle, QuickDraw, MindMatch, ColorEcho, GridGrab, Showdown, TankTussle, FowlPlay, BubbleBreaker, MergeUp, MemoryMatch, DropFour
 │  ├─ components/       VibeScene (three.js backdrop), TapOrb, DrawingBoard, VersusHeader, …
 │  ├─ lib/              socket (Socket.IO / serverless switch), staticOnline (MQTT host-authoritative), sound synth, haptics, prefs, storage, hooks
 │  └─ styles.css        Full design system (no CSS framework)
@@ -146,7 +162,8 @@ Built with `npm run build:pages` into `docs/` (`VITE_STATIC_ONLINE=1`, base `/2u
 | `npm run test:e2e` | Full two-phone Playwright run (needs the server running and system Chrome) |
 | `npm run test:new-games` | Drives the first arcade wave end-to-end (Surprise Me, Mind Match, Color Echo, Grid Grab, Showdown, series crown) |
 | `npm run test:arcade` | Drives the physics/puzzle wave end-to-end (Tank Tussle best-of-3 with computed artillery shots, Fowl Play two-shot tower clears, Bubble Breaker full dual-board pop race) — supports `ONLY=bubble,tank,sling` |
-| `npm run validate:shared` | Content + pure-logic integrity checks (quiz/doodle/mind pools, hints, fuzzy matching, catalog, Web Crypto helpers, terrain fairness, tower collapse closure, bubble gravity solver) |
+| `npm run test:wave4` | Drives Drop Four (two scripted rounds), Memory Match (shared board, hidden-card leak check), Merge Up (slides, swipe, STOP) plus the full solo flow for Bubble / Memory / Merge, personal bests and non-scroll checks at 390×844 and 360×640 |
+| `npm run validate:shared` | Content + pure-logic integrity checks (quiz/doodle/mind pools, hints, fuzzy matching, catalog, Web Crypto helpers, terrain fairness, tower collapse closure, bubble gravity solver, merge slides, memory deck, Drop Four lines) |
 | `node scripts/doodle-sync-test.mjs` | Two touch phones draw & solve two rounds; checks stroke sync in both directions (supports `DROP_B_DRAW=1` to prove self-healing) |
 | `node scripts/serve-docs.mjs` | Preview the built `docs/` at http://127.0.0.1:4100/2up/ |
 

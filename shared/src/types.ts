@@ -9,7 +9,10 @@ export type GameId =
   | 'rps'
   | 'tank'
   | 'sling'
-  | 'bubble';
+  | 'bubble'
+  | 'merge'
+  | 'memory'
+  | 'drop4';
 export type Slot = 1 | 2;
 
 export const SLOTS: Slot[] = [1, 2];
@@ -112,6 +115,30 @@ export const BUBBLE_ROWS = 10;
 export const BUBBLE_COLORS = 4;
 export const BUBBLE_ROUND_MS = 45_000;
 
+/* -------------------------------- Merge Up ------------------------------- */
+
+export const MERGE_SIZE = 4;
+export const MERGE_ROUND_MS = 120_000;
+export const MERGE_DIRS = ['left', 'right', 'up', 'down'] as const;
+export type MergeDir = (typeof MERGE_DIRS)[number];
+
+/* ------------------------------ Memory Match ----------------------------- */
+
+export const MEMORY_PAIRS = 8;
+export const MEMORY_ICONS = ['👾', '⚡', '🔥', '👑', '🐸', '🚀', '🍕', '🌵'] as const;
+export const MEMORY_MATCH_MS = 650;
+export const MEMORY_MISS_MS = 1000;
+
+/* ------------------------------- Drop Four ------------------------------- */
+
+export const DROP4_COLS = 7;
+export const DROP4_ROWS = 6;
+export const DROP4_WIN = 4;
+export const DROP4_TARGET_WINS = 2;
+export const DROP4_TURN_MS = 15_000;
+export const DROP4_ROUND_MS = 60_000;
+export const DROP4_RESULT_MS = 2_600;
+
 export interface GameMeta {
   id: GameId;
   title: string;
@@ -120,6 +147,8 @@ export interface GameMeta {
   icon: string;
   accent: string;
   tint: string;
+  /** Can be started alone from Solo mode. */
+  solo?: boolean;
 }
 
 export const GAMES: GameMeta[] = [
@@ -221,6 +250,36 @@ export const GAMES: GameMeta[] = [
     icon: '🫧',
     accent: 'var(--cyan)',
     tint: '#D8F6FF',
+    solo: true,
+  },
+  {
+    id: 'merge',
+    title: 'Merge Up',
+    tag: '2048 · SOLO + DUEL',
+    blurb: 'Swipe, slide, merge. Chase the biggest tile — alone or in a race.',
+    icon: '🔢',
+    accent: 'var(--tangerine)',
+    tint: '#FFE8C7',
+    solo: true,
+  },
+  {
+    id: 'memory',
+    title: 'Memory Match',
+    tag: 'PAIRS · SOLO + DUEL',
+    blurb: 'Flip two cards. Remember the grid. Grab more pairs than your rival.',
+    icon: '🎴',
+    accent: 'var(--violet)',
+    tint: '#E8DEFF',
+    solo: true,
+  },
+  {
+    id: 'drop4',
+    title: 'Drop Four',
+    tag: 'CONNECT 4 · BEST OF 3',
+    blurb: 'Pick a column. Drop a disc. Line up four before they do.',
+    icon: '🔴',
+    accent: 'var(--coral)',
+    tint: '#FFDDD7',
   },
 ];
 
@@ -228,6 +287,8 @@ export const GAME_BY_ID: Record<GameId, GameMeta> = GAMES.reduce(
   (acc, g) => ({ ...acc, [g.id]: g }),
   {} as Record<GameId, GameMeta>,
 );
+
+export const SOLO_GAMES: GameMeta[] = GAMES.filter((g) => g.solo === true);
 
 /* ------------------------------------------------------------------ */
 /* Room shapes                                                         */
@@ -588,6 +649,63 @@ export interface PublicBubbleState {
   oppDone: boolean;
 }
 
+/* ------------------------------- Merge Up -------------------------------- */
+
+export interface PublicMergeState {
+  gameId: 'merge';
+  remainingMs: number;
+  grid: number[];
+  score: number;
+  best: number;
+  moves: number;
+  done: boolean;
+  oppScore: number;
+  oppBest: number;
+  oppDone: boolean;
+}
+
+/* ------------------------------ Memory Match ------------------------------ */
+
+export interface PublicMemoryState {
+  gameId: 'memory';
+  phase: 'play' | 'reveal';
+  /** Remaining reveal delay (ms) during a reveal; 0 otherwise. */
+  remainingMs: number;
+  /** Icons for face-up/matched cards, -1 while hidden. */
+  cards: number[];
+  matched: boolean[];
+  /** Currently face-up indices (0-2). */
+  revealed: number[];
+  turnSlot: Slot;
+  pairs: [number, number];
+  flips: [number, number];
+  totalPairs: number;
+}
+
+/* ------------------------------- Drop Four ------------------------------- */
+
+export interface PublicDrop4Result {
+  winnerSlot: Slot | null;
+  tie: boolean;
+  reason: 'connect' | 'full' | 'timeout';
+  line: number[] | null;
+  counts: [number, number];
+}
+
+export interface PublicDrop4State {
+  gameId: 'drop4';
+  phase: 'play' | 'result';
+  /** 42 cells, row-major from top; 0 empty, 1/2 owner. */
+  cells: number[];
+  roundsWon: [number, number];
+  roundIndex: number;
+  turnSlot: Slot;
+  turnRemainingMs: number;
+  roundRemainingMs: number;
+  remainingMs: number;
+  result: PublicDrop4Result | null;
+}
+
 export type PublicGameState =
   | PublicQuizState
   | PublicDoodleState
@@ -599,7 +717,10 @@ export type PublicGameState =
   | PublicRpsState
   | PublicTankState
   | PublicSlingState
-  | PublicBubbleState;
+  | PublicBubbleState
+  | PublicMergeState
+  | PublicMemoryState
+  | PublicDrop4State;
 
 export interface PublicGameOver {
   gameId: GameId;
@@ -614,6 +735,8 @@ export interface PublicRoom {
   code: string;
   phase: RoomPhase;
   hostSlot: Slot;
+  /** Single-player room: only slot 1 exists. */
+  solo: boolean;
   gameId: GameId | null;
   youSlot: Slot;
   players: PublicPlayer[];
@@ -644,11 +767,19 @@ export type GameAction =
   | { type: 'rps:pick'; choice: RpsChoice }
   | { type: 'tank:fire'; angle: number; power: number }
   | { type: 'sling:fire'; angle: number; power: number }
-  | { type: 'bubble:pop'; index: number };
+  | { type: 'bubble:pop'; index: number }
+  | { type: 'merge:move'; dir: MergeDir }
+  | { type: 'merge:stop' }
+  | { type: 'memory:flip'; index: number }
+  | { type: 'drop4:drop'; col: number };
 
 export interface ProfilePayload {
   name: string;
   icon: string;
+}
+
+export interface CreateRoomPayload extends ProfilePayload {
+  solo?: boolean;
 }
 
 export interface DoodleSyncPayload {
@@ -658,7 +789,7 @@ export interface DoodleSyncPayload {
 }
 
 export interface ClientToServerEvents {
-  'room:create': (payload: ProfilePayload, ack: (res: AuthAck) => void) => void;
+  'room:create': (payload: CreateRoomPayload, ack: (res: AuthAck) => void) => void;
   'room:join': (payload: ProfilePayload & { code: string }, ack: (res: AuthAck) => void) => void;
   'room:rejoin': (
     payload: { code: string; slot: Slot; secret: string },

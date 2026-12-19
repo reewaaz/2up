@@ -196,6 +196,7 @@ export function Lobby({ room, onSetGame, onReady, onLeave, notify }: LobbyProps)
                 <motion.button
                   key={g.id}
                   type="button"
+                  data-game-id={g.id}
                   className={`game-card ${active ? 'is-selected' : ''} ${!isHost ? 'is-locked' : ''}`}
                   style={{ background: g.tint }}
                   onClick={() => {
@@ -212,16 +213,23 @@ export function Lobby({ room, onSetGame, onReady, onLeave, notify }: LobbyProps)
                     <span className="game-icon" style={{ background: g.accent }}>
                       {g.icon}
                     </span>
-                    {active && (
-                      <motion.span
-                        className="check-badge"
-                        initial={{ scale: 0, rotate: -40 }}
-                        animate={{ scale: 1, rotate: 0 }}
-                        transition={{ type: 'spring', stiffness: 500, damping: 16 }}
-                      >
-                        ✓
-                      </motion.span>
-                    )}
+                    <span className="game-card-badges">
+                      {g.solo && (
+                        <span className="game-solo-chip" title="Also playable solo">
+                          1P
+                        </span>
+                      )}
+                      {active && (
+                        <motion.span
+                          className="check-badge"
+                          initial={{ scale: 0, rotate: -40 }}
+                          animate={{ scale: 1, rotate: 0 }}
+                          transition={{ type: 'spring', stiffness: 500, damping: 16 }}
+                        >
+                          ✓
+                        </motion.span>
+                      )}
+                    </span>
                   </div>
                   <div className="game-title">{g.title}</div>
                   <div className="game-tag">{g.tag}</div>

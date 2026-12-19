@@ -11,6 +11,9 @@ import { Showdown } from '../games/Showdown';
 import { TankTussle } from '../games/TankTussle';
 import { FowlPlay } from '../games/FowlPlay';
 import { BubbleBreaker } from '../games/BubbleBreaker';
+import { MergeUp } from '../games/MergeUp';
+import { MemoryMatch } from '../games/MemoryMatch';
+import { DropFour } from '../games/DropFour';
 
 const SHOW_GO_FLASH = new Set(['quiz', 'doodle', 'tap', 'mind', 'rps']);
 
@@ -31,6 +34,9 @@ export function GameScreen({ room }: { room: PublicRoom }) {
       {game.gameId === 'tank' && <TankTussle room={room} game={game} />}
       {game.gameId === 'sling' && <FowlPlay room={room} game={game} />}
       {game.gameId === 'bubble' && <BubbleBreaker room={room} game={game} />}
+      {game.gameId === 'merge' && <MergeUp room={room} game={game} />}
+      {game.gameId === 'memory' && <MemoryMatch room={room} game={game} />}
+      {game.gameId === 'drop4' && <DropFour room={room} game={game} />}
     </>
   );
 }

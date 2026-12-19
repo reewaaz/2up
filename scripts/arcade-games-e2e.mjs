@@ -74,7 +74,7 @@ await A.page.waitForSelector('.lobby-screen', { timeout: 15000 });
 const code = (await A.page.locator('.room-code-big').innerText()).trim();
 const lobbyCount = await A.page.locator('.game-card').count();
 log('room:', code, '| lobby game cards:', lobbyCount);
-assert(lobbyCount === 11, `lobby lists 11 games (got ${lobbyCount})`);
+assert(lobbyCount === 14, `lobby lists 14 games (got ${lobbyCount})`);
 
 await B.page.goto(`${BASE}${BASE.includes('?') ? '&' : '?'}room=${code}`, { waitUntil: 'domcontentloaded' }).catch(async () => {
   await B.page.goto(`${BASE}?room=${code}`, { waitUntil: 'domcontentloaded' });

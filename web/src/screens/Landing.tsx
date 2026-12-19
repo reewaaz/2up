@@ -12,12 +12,13 @@ interface LandingProps {
   connected: boolean;
   onCreate: (profile: Profile) => void;
   onJoin: (code: string, profile: Profile) => void;
+  onSolo: (profile: Profile) => void;
 }
 
 const MARQUEE =
-  'QUIZ CLASH ✦ DOODLE DASH ✦ TAP BATTLE ✦ QUICK DRAW ✦ MIND MATCH ✦ COLOR ECHO ✦ GRID GRAB ✦ SHOWDOWN ✦ TANK TUSSLE ✦ FOWL PLAY ✦ BUBBLE BREAKER ✦ TALK TRASH ✦ RUN IT BACK ✦ ';
+  'QUIZ CLASH ✦ DOODLE DASH ✦ TAP BATTLE ✦ QUICK DRAW ✦ MIND MATCH ✦ COLOR ECHO ✦ GRID GRAB ✦ SHOWDOWN ✦ TANK TUSSLE ✦ FOWL PLAY ✦ BUBBLE BREAKER ✦ MERGE UP ✦ MEMORY MATCH ✦ DROP FOUR ✦ SOLO ARCADE ✦ TALK TRASH ✦ RUN IT BACK ✦ ';
 
-export function Landing({ connected, onCreate, onJoin }: LandingProps) {
+export function Landing({ connected, onCreate, onJoin, onSolo }: LandingProps) {
   const [profile] = useState(() => loadProfile());
   const [name, setName] = useState(profile.name);
   const [icon, setIcon] = useState(profile.icon);
@@ -47,6 +48,19 @@ export function Landing({ connected, onCreate, onJoin }: LandingProps) {
     haptics.select();
     clearRoomFromUrl();
     onCreate(p);
+  };
+
+  const handleSolo = () => {
+    if (!connected) {
+      setError('Still connecting — give it one second.');
+      return;
+    }
+    const p = validate();
+    if (!p) return;
+    sfx.select();
+    haptics.select();
+    clearRoomFromUrl();
+    onSolo(p);
   };
 
   const handleJoin = () => {
@@ -83,15 +97,17 @@ export function Landing({ connected, onCreate, onJoin }: LandingProps) {
               <span className="hl-pill">ONE</span> <span className="hl-swipe">WINNER.</span>
             </span>
           </h1>
-          <p className="hero-sub">Eleven head-to-head party games for you and a rival. Share a link, lock in, talk trash.</p>
+          <p className="hero-sub">
+            Fourteen party games for two phones — or go solo. Share a link, lock in, talk trash.
+          </p>
           <div className="hero-games" aria-hidden="true">
             <span className="hero-game hg-coral">🧠 Trivia</span>
             <span className="hero-game hg-butter">✏️ Draw</span>
             <span className="hero-game hg-pink">⚡ Tap</span>
-            <span className="hero-game hg-lime">💥 Reflex</span>
-            <span className="hero-game hg-violet">🔮 Mind</span>
+            <span className="hero-game hg-lime">💣 Tank</span>
             <span className="hero-game hg-sky">🌈 Echo</span>
-            <span className="hero-game hg-coral">💣 Tank</span>
+            <span className="hero-game hg-butter">🔢 Merge</span>
+            <span className="hero-game hg-violet">🎴 Memory</span>
             <span className="hero-game hg-lime">🫧 Bubble</span>
           </div>
         </section>
@@ -156,6 +172,15 @@ export function Landing({ connected, onCreate, onJoin }: LandingProps) {
 
           <button type="button" className="btn btn-coral btn-lg btn-block" onClick={handleCreate}>
             START A ROOM <span className="btn-arrow">→</span>
+          </button>
+
+          <button type="button" className="btn btn-solo btn-lg btn-block" data-solo-button onClick={handleSolo}>
+            <span className="btn-solo-glyph" aria-hidden="true">
+              🎮
+            </span>
+            PLAY SOLO
+            <span className="btn-solo-note">no rival needed</span>
+            <span className="btn-arrow">→</span>
           </button>
 
           <div className="or-row">

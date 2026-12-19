@@ -3,6 +3,7 @@ import {
   formatRoomCode,
   secureRandomString,
   type AuthAck,
+  type CreateRoomPayload,
   type GameAction,
   type GameId,
   type ProfilePayload,
@@ -190,7 +191,19 @@ class StaticOnlineTransport {
         this.fakeSockets.set(this.hostClientId, { data: {}, leave: () => {} });
         await this.subscribe(topicIn(this.hostCode));
       } else if (this.guestRoomCode ?? this.guestSession?.code) {
-        await this.subscribe(topicOut((this.guestRoomCode ?? this.guestSession?.code) as string));
+        const code = (this.guestRoomCode ?? this.guestSession?.code) as string;
+        await this.subscribe(topicOut(code));
+        // Our logical id rotates on reconnect; re-bind this tab with the host
+        // so personalized state broadcasts keep reaching us.
+        const session = this.guestSession;
+        if (session && session.code === code) {
+          this.pub(topicIn(code), {
+            kind: 'rejoin',
+            from: this.clientId,
+            slot: session.slot,
+            secret: session.secret,
+          });
+        }
       }
     } catch {
       /* ignore subscribe errors; rejoin/retry handles it */
@@ -291,7 +304,7 @@ class StaticOnlineTransport {
     };
   }
 
-  private hostCreate(profile: ProfilePayload, ack?: AuthCallback): void {
+  private hostCreate(profile: CreateRoomPayload, ack?: AuthCallback): void {
     if (!this.mqttConnected) {
       this.whenConnected(
         () => this.hostCreate(profile, ack),
@@ -344,6 +357,11 @@ class StaticOnlineTransport {
         hub.playerDisconnected(room, slot);
       }
     }
+    // Public MQTT is QoS 0 and can drop a burst of state frames; re-send the
+    // authoritative state once a second so guests (and a lost game-over / turn
+    // frame in particular) always self-heal.
+    const fresh = hub.getRoom(code);
+    if (fresh) hub.broadcast(fresh);
   }
 
   private sendAuth(to: string, res: AuthAck): void {
@@ -640,7 +658,7 @@ class StaticOnlineTransport {
   private handleEmit(event: string, data: unknown, ack?: (res: unknown) => void): void {
     switch (event) {
       case 'room:create':
-        this.hostCreate((data ?? { name: '', icon: '👾' }) as ProfilePayload, ack as AuthCallback | undefined);
+        this.hostCreate((data ?? { name: '', icon: '👾' }) as CreateRoomPayload, ack as AuthCallback | undefined);
         return;
       case 'room:join': {
         const payload = (data ?? {}) as ProfilePayload & { code?: string };

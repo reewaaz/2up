@@ -49,13 +49,28 @@ interface VersusHeaderProps {
   youSlot: Slot;
   scores: [number, number];
   streak?: [number, number];
+  solo?: boolean;
   centerTop?: ReactNode;
   centerBottom?: ReactNode;
 }
 
-export function VersusHeader({ players, youSlot, scores, streak, centerTop, centerBottom }: VersusHeaderProps) {
+export function VersusHeader({ players, youSlot, scores, streak, solo, centerTop, centerBottom }: VersusHeaderProps) {
   const p1 = players.find((p) => p.slot === 1);
   const p2 = players.find((p) => p.slot === 2);
+  if (solo) {
+    return (
+      <header className="versus-header versus-header-solo">
+        <ScorePill player={p1} slot={1} isYou score={scores[0]} streak={streak?.[0] ?? 0} />
+        <div className="versus-center">
+          {centerTop && <div className="versus-center-top">{centerTop}</div>}
+          {centerBottom}
+        </div>
+        <div className="solo-badge" aria-label="Solo run">
+          SOLO
+        </div>
+      </header>
+    );
+  }
   return (
     <header className="versus-header">
       <ScorePill player={p1} slot={1} isYou={youSlot === 1} score={scores[0]} streak={streak?.[0] ?? 0} />

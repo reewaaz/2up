@@ -12,6 +12,7 @@ import {
 } from './components/Overlays';
 import { Landing } from './screens/Landing';
 import { Lobby } from './screens/Lobby';
+import { SoloLobby } from './screens/SoloLobby';
 import { Countdown } from './screens/Countdown';
 import { GameScreen } from './screens/GameScreen';
 import { Winner } from './screens/Winner';
@@ -120,8 +121,8 @@ export default function App() {
   }, []);
 
   const createRoom = useCallback(
-    (profile: Profile) => {
-      socket.emit('room:create', profile, (res) => {
+    (profile: Profile, solo = false) => {
+      socket.emit('room:create', { ...profile, ...(solo ? { solo: true } : {}) }, (res) => {
         if (res.ok) {
           const next: StoredSession = { code: res.code, slot: res.slot, secret: res.secret };
           sessionRef.current = next;
@@ -133,6 +134,13 @@ export default function App() {
       });
     },
     [showToast],
+  );
+
+  const createSolo = useCallback(
+    (profile: Profile) => {
+      createRoom(profile, true);
+    },
+    [createRoom],
   );
 
   const joinRoom = useCallback(
@@ -185,7 +193,14 @@ export default function App() {
   let screen;
   if (room) {
     if (room.phase === 'lobby') {
-      screen = (
+      screen = room.solo ? (
+        <SoloLobby
+          room={room}
+          onSetGame={setGame}
+          onStart={() => setReady(true)}
+          onLeave={leaveRoom}
+        />
+      ) : (
         <Lobby
           room={room}
           onSetGame={setGame}
@@ -212,7 +227,9 @@ export default function App() {
   } else if (booting || session) {
     screen = connected ? <RejoinSplash /> : <BootScreen onRetry={() => socket.connect()} />;
   } else {
-    screen = <Landing connected={connected} onCreate={createRoom} onJoin={joinRoom} />;
+    screen = (
+      <Landing connected={connected} onCreate={createRoom} onJoin={joinRoom} onSolo={createSolo} />
+    );
   }
 
   return (

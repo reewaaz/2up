@@ -5,6 +5,7 @@ import {
   MIND_PROMPTS,
   QUIZ_SEEDS,
   GAMES,
+  SOLO_GAMES,
   ECHO_TARGET_WINS,
   GRID_SIZE,
   GRID_TARGET_WINS,
@@ -20,16 +21,28 @@ import {
   bubbleGroupAt,
   bubbleHasMoves,
   createBubbleGrid,
+  createMemoryDeck,
   createTankTerrain,
+  drop4ColumnFull,
+  drop4Counts,
+  drop4Drop,
+  drop4FindLine,
+  drop4IsFull,
   hintPattern,
   isGuessCorrect,
   levenshtein,
+  mergeBestTile,
+  mergeCanMove,
+  mergeEmptyCells,
+  mergeMove,
+  mergeSlideLine,
   pickDoodleOptions,
   pickMindPrompts,
   pickQuizQuestions,
   popBubbleGroup,
   secureRandomInt,
   secureRandomString,
+  seededRng,
   simulateSlingShot,
   simulateTankShot,
   terrainHeightAt,
@@ -112,10 +125,111 @@ for (let i = 0; i < 20; i++) {
 }
 
 // Catalog sanity: every advertised game has unique id + copy
-check(GAMES.length === 11, 'GAMES has 11 entries');
+check(GAMES.length === 14, 'GAMES has 14 entries');
 check(new Set(GAMES.map((g) => g.id)).size === GAMES.length, 'unique game ids');
 check(GAMES.every((g) => g.title && g.tag && g.blurb && g.icon), 'game meta complete');
 check(new Set(GAMES.map((g) => g.icon)).size === GAMES.length, 'unique game icons');
+check(SOLO_GAMES.length === 3, 'three solo-ready games');
+check(
+  ['bubble', 'merge', 'memory'].every((id) => SOLO_GAMES.some((g) => g.id === id)),
+  'solo catalog includes bubble, merge, memory',
+);
+
+/* -------------------------------- Merge Up ------------------------------- */
+{
+  const l1 = mergeSlideLine([2, 2, 2, 2]);
+  check(JSON.stringify(l1.line) === '[4,4,0,0]' && l1.gained === 8, 'merge line pair-pair');
+  const l2 = mergeSlideLine([4, 4, 8, 0]);
+  check(JSON.stringify(l2.line) === '[8,8,0,0]' && l2.gained === 8, 'merge line accepts fresh 8');
+  const l3 = mergeSlideLine([2, 0, 2, 4]);
+  check(JSON.stringify(l3.line) === '[4,4,0,0]' && l3.gained === 4, 'merge line skips gaps');
+  const l4 = mergeSlideLine([2, 2, 4, 4]);
+  check(JSON.stringify(l4.line) === '[4,8,0,0]' && l4.gained === 12, 'merge line no chain-merge');
+  const l5 = mergeSlideLine([2, 4, 2, 4]);
+  check(JSON.stringify(l5.line) === '[2,4,2,4]' && l5.gained === 0, 'merge line no-op');
+
+  const horiz = [2, 2, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const left = mergeMove(horiz, 'left');
+  check(JSON.stringify(left.grid.slice(0, 4)) === '[4,8,0,0]' && left.gained === 12 && left.moved, 'merge left');
+  const right = mergeMove(horiz, 'right');
+  check(JSON.stringify(right.grid.slice(0, 4)) === '[0,0,4,8]' && right.gained === 12, 'merge right');
+
+  const vert = [2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const up = mergeMove(vert, 'up');
+  check(JSON.stringify([up.grid[0], up.grid[4]]) === '[4,0]' && up.gained === 4, 'merge up');
+  const down = mergeMove(vert, 'down');
+  check(JSON.stringify([down.grid[12], down.grid[8]]) === '[4,0]' && down.gained === 4, 'merge down');
+
+  const checker = [2, 4, 2, 4, 4, 2, 4, 2, 2, 4, 2, 4, 4, 2, 4, 2];
+  check(!mergeCanMove(checker), 'checkerboard has no merge moves');
+  const moveNone = mergeMove(checker, 'left');
+  check(!moveNone.moved && moveNone.gained === 0, 'checkerboard slide is a no-op');
+  check(mergeCanMove([0, ...checker.slice(1)]), 'empty cell means movable');
+  check(mergeBestTile([0, 2, 64, 8, 4]) === 64, 'merge best tile');
+  check(JSON.stringify(mergeEmptyCells([2, 0, 4, 0])) === '[1,3]', 'merge empty cells');
+}
+
+/* ------------------------------ Memory Match ------------------------------ */
+{
+  const rnd = seededRng(4242);
+  const deck = createMemoryDeck(8, (n) => Math.floor(rnd() * n));
+  check(deck.length === 16, 'memory deck has 16 cards');
+  const counts = new Array(8).fill(0);
+  for (const v of deck) counts[v]++;
+  check(
+    counts.every((c) => c === 2),
+    'memory deck has exactly two of each pair',
+  );
+  const deck2 = createMemoryDeck(8, (n) => Math.floor(seededRng(4242)() * n));
+  check(deck2.length === 16, 'memory deck deterministic size');
+  check(createMemoryDeck(8, () => 0).length === 16, 'memory deck constant rng safe');
+}
+
+/* -------------------------------- Drop Four ------------------------------- */
+{
+  const empty = new Array(42).fill(0);
+  let cells = empty.slice();
+  const drops = [];
+  for (let k = 0; k < 6; k++) {
+    const d = drop4Drop(cells, 3);
+    check(d !== null && d.row === 5 - k, `drop4 column 3 drop ${k}`);
+    cells[d.row * 7 + 3] = 1;
+    drops.push(d.row);
+  }
+  check(drop4Drop(cells, 3) === null && drop4ColumnFull(cells, 3), 'drop4 column fills at 6');
+  check(!drop4ColumnFull(cells, 2), 'drop4 other columns not full');
+  check(drop4Drop(empty, -1) === null && drop4Drop(empty, 7) === null, 'drop4 bad column rejected');
+
+  // Horizontal, vertical, both diagonals through winning moves.
+  let board = empty.slice();
+  for (const c of [1, 2, 3, 4]) board[5 * 7 + c] = 1;
+  check(drop4FindLine(board, 5, 3, 1)?.length === 4, 'drop4 horizontal line');
+  check(drop4FindLine(board, 5, 3, 2) === null, 'drop4 line must match slot');
+  check(drop4FindLine(board, 5, 0, 1) === null, 'drop4 no phantom line');
+
+  board = empty.slice();
+  for (const r of [2, 3, 4, 5]) board[r * 7 + 2] = 2;
+  check(drop4FindLine(board, 4, 2, 2)?.length === 4, 'drop4 vertical line');
+
+  board = empty.slice();
+  for (let k = 0; k < 4; k++) board[(5 - k) * 7 + (1 + k)] = 1;
+  check(drop4FindLine(board, 3, 3, 1)?.length === 4, 'drop4 rising diagonal');
+  board = empty.slice();
+  for (let k = 0; k < 4; k++) board[(2 + k) * 7 + (1 + k)] = 2;
+  check(drop4FindLine(board, 4, 3, 2)?.length === 4, 'drop4 falling diagonal');
+
+  board = empty.slice();
+  board[5 * 7 + 0] = 1;
+  board[5 * 7 + 1] = 1;
+  board[5 * 7 + 2] = 1;
+  board[5 * 7 + 4] = 1;
+  check(drop4FindLine(board, 5, 2, 1) === null, 'drop4 three in a row is not a win');
+
+  const counts = drop4Counts(board);
+  check(counts[0] === 4 && counts[1] === 0, 'drop4 counts');
+  check(!drop4IsFull(empty), 'drop4 empty not full');
+  check(drop4IsFull(new Array(42).fill(1)), 'drop4 full detection');
+}
 
 /* ------------------------------ Tank Tussle ------------------------------ */
 for (const seed of [1, 42, 987654321]) {
