@@ -260,7 +260,8 @@ export function FowlPlay({ room, game }: { room: PublicRoom; game: PublicSlingSt
   );
   const ownKnocked = Math.max(0, totalPigs - standingPigs);
   const cleared = ownKnocked >= totalPigs;
-  const waitingOut = game.phase === 'play' && game.done && !cleared;
+  const solo = Boolean(game.solo);
+  const waitingOut = !solo && game.phase === 'play' && game.done && !cleared;
   const canFire = game.phase === 'play' && !game.done && game.birdsLeft > 0 && !pendingFire;
 
   /* ------------------------------ Shot animation ----------------------------- */
@@ -563,7 +564,13 @@ export function FowlPlay({ room, game }: { room: PublicRoom; game: PublicSlingSt
   const youWon = result?.winnerSlot === youSlot;
 
   let helper: string;
-  if (game.phase === 'result') helper = 'Next round warming up…';
+  if (solo) {
+    if (game.phase === 'result') helper = `Map ${game.roundIndex} cleared — next tower incoming…`;
+    else if (cleared) helper = 'Tower toppled!';
+    else if (game.done) helper = 'Out of birds — tallying your run…';
+    else if (pendingFire) helper = drag ? 'Aim it…' : 'Bird in the air!';
+    else helper = `Clear all ${totalPigs} pigs · 3 birds per map · 100 per pig + clear bonus`;
+  } else if (game.phase === 'result') helper = 'Next round warming up…';
   else if (cleared) helper = 'Tower toppled!';
   else if (waitingOut) helper = `Out of birds — ${oppPlayer?.name ?? 'your rival'} is still flinging.`;
   else if (pendingFire) helper = drag ? 'Aim it…' : 'Bird in the air!';
@@ -575,8 +582,9 @@ export function FowlPlay({ room, game }: { room: PublicRoom; game: PublicSlingSt
       <VersusHeader
         players={room.players}
         youSlot={youSlot}
-        scores={game.roundsWon}
-        centerTop={`ROUND ${game.roundIndex} · FIRST TO ${SLING_TARGET_WINS}`}
+        solo={solo}
+        scores={solo ? [game.score ?? 0, 0] : game.roundsWon}
+        centerTop={solo ? `MAP ${game.roundIndex} OF ${game.totalMaps ?? 3}` : `ROUND ${game.roundIndex} · FIRST TO ${SLING_TARGET_WINS}`}
         centerBottom={
           <div className={`mini-bar ${game.phase === 'play' && timeFrac < 0.25 ? 'is-low' : ''}`}>
             <i
@@ -590,7 +598,7 @@ export function FowlPlay({ room, game }: { room: PublicRoom; game: PublicSlingSt
       />
 
       <main className="sling-main">
-        <div className="sling-strip">
+        <div className={`sling-strip ${solo ? 'is-solo' : ''}`}>
           <div className={`sling-side sling-side-p${youSlot} is-you`}>
             <span className={`sling-av av-p${youSlot}`}>{youPlayer?.icon}</span>
             <div className="sling-side-info">
@@ -610,26 +618,28 @@ export function FowlPlay({ room, game }: { room: PublicRoom; game: PublicSlingSt
             </div>
           </div>
 
-          <div className={`sling-side sling-side-p${oppSlot} ${game.oppDone ? 'is-finished' : ''}`}>
-            <div className="sling-side-info">
-              <span className="sling-side-name">
-                {game.oppDone && <em className="sling-done-tag">done</em>} {oppPlayer?.name ?? 'RIVAL'}
-              </span>
-              <div className="sling-pips-row">
-                <span className="sling-pips sling-pips-birds" aria-label={`rival has ${game.oppBirdsLeft} birds left`}>
-                  {Array.from({ length: SLING_BIRDS }, (_, i) => (
-                    <i key={i} className={i < game.oppBirdsLeft ? 'is-on' : ''} />
-                  ))}
+          {!solo && (
+            <div className={`sling-side sling-side-p${oppSlot} ${game.oppDone ? 'is-finished' : ''}`}>
+              <div className="sling-side-info">
+                <span className="sling-side-name">
+                  {game.oppDone && <em className="sling-done-tag">done</em>} {oppPlayer?.name ?? 'RIVAL'}
                 </span>
-                <span className="sling-pips sling-pips-pigs" aria-label={`rival knocked ${game.oppPigsKnocked} pigs`}>
-                  {Array.from({ length: totalPigs }, (_, i) => (
-                    <i key={i} className={i < game.oppPigsKnocked ? 'is-on' : ''} />
-                  ))}
-                </span>
+                <div className="sling-pips-row">
+                  <span className="sling-pips sling-pips-birds" aria-label={`rival has ${game.oppBirdsLeft} birds left`}>
+                    {Array.from({ length: SLING_BIRDS }, (_, i) => (
+                      <i key={i} className={i < game.oppBirdsLeft ? 'is-on' : ''} />
+                    ))}
+                  </span>
+                  <span className="sling-pips sling-pips-pigs" aria-label={`rival knocked ${game.oppPigsKnocked} pigs`}>
+                    {Array.from({ length: totalPigs }, (_, i) => (
+                      <i key={i} className={i < game.oppPigsKnocked ? 'is-on' : ''} />
+                    ))}
+                  </span>
+                </div>
               </div>
+              <span className={`sling-av av-p${oppSlot}`}>{oppPlayer?.icon}</span>
             </div>
-            <span className={`sling-av av-p${oppSlot}`}>{oppPlayer?.icon}</span>
-          </div>
+          )}
         </div>
 
         <div className="sling-field-outer">
@@ -644,6 +654,10 @@ export function FowlPlay({ room, game }: { room: PublicRoom; game: PublicSlingSt
             data-done={game.done ? '1' : '0'}
             data-opp-done={game.oppDone ? '1' : '0'}
             data-pending={pendingFire ? '1' : '0'}
+            data-solo={solo ? '1' : '0'}
+            data-score={game.score ?? ''}
+            data-maps={game.mapsCleared ?? ''}
+            data-total-maps={game.totalMaps ?? ''}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={(e) => onPointerEnd(e, false)}
@@ -863,7 +877,28 @@ export function FowlPlay({ room, game }: { room: PublicRoom; game: PublicSlingSt
 
         <p className="sling-helper">{helper}</p>
 
-        {result && (
+        {solo && result && (
+          <div className="echo-result-wrap sling-result-wrap">
+            <motion.div
+              className="echo-result-card is-win"
+              initial={{ scale: 0.72, y: 18, opacity: 0, rotate: -2 }}
+              animate={{ scale: 1, y: 0, opacity: 1, rotate: 0 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 20 }}
+            >
+              <span className="sticker sticker-acid rot-l">MAP {game.roundIndex} CLEARED!</span>
+              <h2 className="echo-result-title">TOWER DOWN!</h2>
+              <div className="echo-result-meta">
+                <span className="echo-result-emoji">🐦</span>
+                <span>
+                  {game.score ?? 0} pts · {game.mapsCleared ?? 0} of {game.totalMaps ?? 3} maps
+                </span>
+              </div>
+              <p className="echo-result-note">Next tower incoming…</p>
+            </motion.div>
+          </div>
+        )}
+
+        {!solo && result && (
           <div className="echo-result-wrap sling-result-wrap">
             <motion.div
               className={`echo-result-card ${youWon ? 'is-win' : result.tie ? 'is-tie' : 'is-lose'}`}

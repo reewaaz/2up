@@ -105,6 +105,7 @@ export const SLING_MIN_SPEED = 220;
 export const SLING_BIRDS = 3;
 export const SLING_TARGET_WINS = 2;
 export const SLING_ROUND_MS = 60_000;
+export const SLING_SOLO_RESULT_MS = 2_200;
 export const SLING_RESULT_MS = 3_000;
 export const SLING_BLAST_RADIUS = 30;
 
@@ -292,8 +293,8 @@ export const GAME_BY_ID: Record<GameId, GameMeta> = GAMES.reduce(
 
 export const SOLO_GAMES: GameMeta[] = GAMES.filter((g) => g.solo === true);
 
-/** Solo games played head-to-head against a CPU rival (Tank Tussle, Fowl Play). */
-export const SOLO_CPU_GAME_IDS: GameId[] = ['tank', 'sling'];
+/** Solo game played head-to-head against a CPU rival (Tank Tussle). */
+export const SOLO_CPU_GAME_IDS: GameId[] = ['tank'];
 
 export function isCpuSoloGame(id: GameId | null | undefined): boolean {
   return id != null && SOLO_CPU_GAME_IDS.includes(id);
@@ -640,6 +641,11 @@ export interface PublicSlingState {
   roundRemainingMs: number;
   roundsWon: [number, number];
   result: PublicSlingResult | null;
+  /** Present in solo runs (3-map score chase, no CPU rival). */
+  solo?: boolean;
+  score?: number;
+  mapsCleared?: number;
+  totalMaps?: number;
 }
 
 /* ----------------------------- Bubble Breaker ---------------------------- */

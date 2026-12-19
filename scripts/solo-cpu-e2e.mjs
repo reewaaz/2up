@@ -4,8 +4,12 @@ import { chromium } from 'playwright-core';
 import { simulateTankShot } from '../shared/src/index.ts';
 
 /**
- * Solo vs CPU E2E: Tank Tussle and Fowl Play in Solo mode.
- * Human plays slot 1; a server-side CPU rival plays slot 2.
+ * Solo acceptance E2E:
+ *  - Tank Tussle is played against the built-in CPU rival.
+ *  - Fowl Play solo is a 3-map score chase with no CPU (map clears, score,
+ *    personal best, and out-of-birds run end).
+ *  - Solo lobby keeps PLAY above the scrolling list so bottom browser bars
+ *    never hide it.
  */
 
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:4000';
@@ -17,7 +21,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 setTimeout(() => {
   console.error('WATCHDOG exit');
   process.exit(2);
-}, 360_000).unref();
+}, 420_000).unref();
 
 function assert(cond, msg) {
   if (!cond) throw new Error('ASSERT: ' + msg);
@@ -147,7 +151,7 @@ function findTankShot(st) {
 }
 
 /* ====================================================================== */
-/* Setup: solo lobby                                                       */
+/* Setup: solo lobby layout + catalog                                      */
 /* ====================================================================== */
 
 await page.goto(BASE, { waitUntil: 'domcontentloaded' });
@@ -159,19 +163,37 @@ await page.locator('[data-solo-button]').click();
 await page.waitForSelector('.solo-lobby-screen', { timeout: 15000 });
 await sleep(500);
 assert((await page.locator('.solo-card').count()) === 5, 'solo lobby lists 5 solo games');
-assert((await page.locator('.solo-cpu-chip').count()) === 2, 'two solo games show VS CPU');
-const lobbyText = (await page.locator('.solo-lobby-screen').innerText()).replace(/\s+/g, ' ');
-log('solo lobby:', lobbyText.slice(0, 180));
+assert((await page.locator('.solo-cpu-chip').count()) === 1, 'only Tank Tussle advertises VS CPU');
+{
+  const layout = await page.evaluate(() => {
+    const r = (s) => {
+      const b = document.querySelector(s)?.getBoundingClientRect();
+      return b ? { top: Math.round(b.top), bottom: Math.round(b.bottom) } : null;
+    };
+    return {
+      play: r('[data-solo-play]'),
+      grid: r('.solo-grid'),
+      hero: r('.solo-hero'),
+      innerH: innerHeight,
+      docH: document.documentElement.scrollHeight,
+    };
+  });
+  log('solo lobby layout:', layout);
+  assert(layout.play && layout.play.top > 0 && layout.play.bottom < layout.innerH - 80, 'PLAY button sits high above bottom browser chrome');
+  assert(layout.hero && layout.play.top > layout.hero.bottom, 'PLAY sits right under the hero');
+  assert(layout.grid && layout.play.bottom < layout.grid.top, 'game list scrolls below the PLAY button');
+  assert(layout.docH <= layout.innerH + 1, 'solo lobby page does not scroll');
+}
 await assertNoPageScroll('solo lobby');
-await shot('v5-solo-lobby.png');
-
-/* ====================================================================== */
-/* 1. TANK TUSSLE vs CPU                                                   */
-/* ====================================================================== */
+await shot('v6-solo-lobby.png');
 
 async function pickSolo(gameId, screenSel) {
   await page.locator(`[data-solo-card="${gameId}"]`).click();
   await page.waitForFunction((id) => document.querySelector(`[data-solo-card="${id}"]`)?.classList.contains('is-selected'), gameId, { timeout: 6000 });
+  await page.waitForFunction(() => {
+    const b = document.querySelector('[data-solo-play]');
+    return b && !b.disabled;
+  }, null, { timeout: 4000 });
   await page.locator('[data-solo-play]').click();
   await page.waitForSelector(screenSel, { timeout: 12000 });
   await sleep(550);
@@ -183,6 +205,10 @@ async function backToSoloLobby() {
   await sleep(450);
 }
 
+/* ====================================================================== */
+/* 1. TANK TUSSLE vs CPU                                                   */
+/* ====================================================================== */
+
 await pickSolo('tank', '.tank-screen');
 {
   assert((await page.locator('.versus-header-solo').count()) === 0, 'tank vs CPU uses the duel header');
@@ -190,11 +216,10 @@ await pickSolo('tank', '.tank-screen');
   log('tank rival pill:', oppPill);
   assert(/CPU/i.test(oppPill), 'tank solo rival is CPU');
   await assertNoPageScroll('tank solo');
-  await shot('v5-tank-cpu-start.png');
+  await shot('v6-tank-cpu-start.png');
 
   let cpuTurnSeen = false;
   let cpuFired = false;
-  let cpuShotShot = false;
   let resultShot = false;
   let roundShot = false;
   let humanShots = 0;
@@ -210,19 +235,17 @@ await pickSolo('tank', '.tank-screen');
       await sleep(120);
       continue;
     }
-    const hpKey = `${st.hp[0]}-${st.hp[1]}`;
     if (st.hp[0] !== lastHp[0] || st.hp[1] !== lastHp[1]) {
-      hpLog.push(hpKey);
+      hpLog.push(`${st.hp[0]}-${st.hp[1]}`);
       lastHp = st.hp;
     }
     if (st.phase === 'aim' && st.turn === 2) {
       if (!cpuTurnSeen) {
         cpuTurnSeen = true;
-        await shot('v5-tank-cpu-turn.png');
+        await shot('v6-tank-cpu-turn.png');
         log('CPU aim turn detected (thinking)');
       }
       await sleep(100);
-      // If the phase flipped away from CPU aim, the CPU has fired.
       const after = await readTank().catch(() => null);
       if (after && (after.phase !== 'aim' || after.turn !== 2)) cpuFired = true;
       continue;
@@ -230,7 +253,6 @@ await pickSolo('tank', '.tank-screen');
     if (st.phase === 'aim' && st.turn === 1) {
       const plan = findTankShot(st);
       assert(plan, 'human tank shot plan found');
-      if (cpuTurnSeen && !cpuShotShot && (st.hp[0] < 100 || st.hp[1] < 100)) cpuShotShot = true;
       await dragTank(plan.angle, plan.power);
       humanShots += 1;
       let next = null;
@@ -239,7 +261,6 @@ await pickSolo('tank', '.tank-screen');
         next = await readTank().catch(() => null);
         if (next && next.phase !== 'aim') break;
       }
-      if (next && next.phase === 'flying') cpuFired = cpuFired || cpuTurnSeen;
       log(`tank human shot #${humanShots}: ${plan.angle}° ${plan.power.toFixed(2)} → phase ${next?.phase}; hp ${next?.hp.join('-')}`);
       await sleep(110);
       continue;
@@ -249,7 +270,7 @@ await pickSolo('tank', '.tank-screen');
       if (cpuTurnSeen) cpuFired = true;
       if (!resultShot) {
         await sleep(200);
-        await shot('v5-tank-result.png');
+        await shot('v6-tank-result.png');
         resultShot = true;
       }
       if (st.roundOver && !seenRounds.has(st.round)) {
@@ -257,7 +278,7 @@ await pickSolo('tank', '.tank-screen');
         await page.waitForSelector('.echo-result-card', { timeout: 2500 }).catch(() => {});
         await sleep(260);
         if (!roundShot) {
-          await shot('v5-tank-round.png');
+          await shot('v6-tank-round.png');
           roundShot = true;
         }
         const card = await page.locator('.echo-result-card').innerText().then((t) => t.replace(/\s+/g, ' ')).catch(() => 'no card');
@@ -282,24 +303,33 @@ await pickSolo('tank', '.tank-screen');
   assert(/Alex\s+1\s+—\s+0\s+CPU/.test(series), 'Alex beats CPU in the tank series');
   assert(/YOU\s+COOKED/i.test(title), 'human wins the tank duel');
   await assertNoPageScroll('tank vs CPU winner');
-  await shot('v5-tank-winner.png');
+  await shot('v6-tank-winner.png');
   await backToSoloLobby();
   assert((await page.locator('.solo-card').count()) === 5, 'back in solo lobby after tank');
 }
 
 /* ====================================================================== */
-/* 2. FOWL PLAY vs CPU                                                     */
+/* 2. FOWL PLAY solo — 3-map score run, no CPU                             */
 /* ====================================================================== */
+
+{
+  const slingCard = (await page.locator('[data-solo-card="sling"]').innerText()).replace(/\s+/g, ' ');
+  log('fowl play solo card:', slingCard);
+  assert(/3-MAP RUN/i.test(slingCard) && !/CPU/i.test(slingCard), 'Fowl Play solo is a 3-map run, not CPU');
+}
 
 await pickSolo('sling', '.sling-screen');
 {
-  assert((await page.locator('.versus-header-solo').count()) === 0, 'fowl play vs CPU uses the duel header');
-  assert((await page.locator('.sling-side').count()) === 2, 'fowl play solo shows own + CPU side');
-  const strip = (await page.locator('.sling-strip').innerText()).replace(/\s+/g, ' ');
-  log('sling strip:', strip);
-  assert(/CPU/i.test(strip), 'fowl play rival strip is CPU');
+  assert((await page.locator('.versus-header-solo').count()) === 1, 'fowl play solo uses solo header');
+  assert((await page.locator('.sling-side').count()) === 1, 'fowl play solo has no rival strip');
+  assert((await page.locator('.sling-strip.is-solo').count()) === 1, 'fowl play solo strip spans full width');
+  assert((await page.locator('.sling-side-p2').count()) === 0, 'no opponent side in fowl solo');
+  const header = (await page.locator('.versus-header').innerText()).replace(/\s+/g, ' ');
+  log('fowl solo header:', header);
+  assert(/MAP 1 OF 3/i.test(header) && !/CPU/i.test(header), 'solo header shows map progress, not CPU');
+  assert((await page.locator('.sling-battlefield').getAttribute('data-solo')) === '1', 'sling battlefield marked solo');
   await assertNoPageScroll('sling solo');
-  await shot('v5-sling-cpu-start.png');
+  await shot('v6-sling-solo-start.png');
 
   const readSling = () =>
     page.evaluate(() => {
@@ -309,117 +339,157 @@ await pickSolo('sling', '.sling-screen');
         phase: el.getAttribute('data-phase'),
         round: Number(el.getAttribute('data-round')),
         birds: Number(el.getAttribute('data-birds')),
-        oppBirds: Number(el.getAttribute('data-opp-birds')),
         pigs: Number(el.getAttribute('data-pigs')),
-        oppPigs: Number(el.getAttribute('data-opp-pigs')),
         done: el.getAttribute('data-done') === '1',
-        oppDone: el.getAttribute('data-opp-done') === '1',
         pending: el.getAttribute('data-pending') === '1',
+        score: Number(el.getAttribute('data-score')),
+        maps: Number(el.getAttribute('data-maps')),
+        totalMaps: Number(el.getAttribute('data-total-maps')),
       };
     });
 
-  const plans = {
-    1: [
-      [0, 0.37],
-      [0, 0.51],
-    ],
-    2: [
-      [0, 0.19],
-      [30, 0.49],
-    ],
-    3: [[0, 0.37]],
+  const fireAndWaitShot = async (angle, power, opts = {}) => {
+    const before = await readSling();
+    const expectBirds = before.birds - 1;
+    await dragSling(angle, power);
+    await page.waitForFunction(
+      (eb) => {
+        if (document.querySelector('.winner-screen')) return true;
+        const el = document.querySelector('.sling-battlefield');
+        if (!el) return false;
+        return el.getAttribute('data-phase') === 'result' || Number(el.getAttribute('data-birds')) === eb;
+      },
+      expectBirds,
+      { timeout: 6000 },
+    );
+    if (opts.final) {
+      await page.waitForFunction(
+        () => !!document.querySelector('.winner-screen') || document.querySelector('.sling-battlefield')?.getAttribute('data-phase') === 'result',
+        null,
+        { timeout: 6000 },
+      );
+    } else {
+      await page.waitForFunction(
+        () => {
+          if (document.querySelector('.winner-screen')) return true;
+          const el = document.querySelector('.sling-battlefield');
+          return el && el.getAttribute('data-phase') === 'result' ? true : el && el.getAttribute('data-pending') === '0';
+        },
+        null,
+        { timeout: 7000 },
+      );
+    }
+    await sleep(120);
+    return readSling();
   };
-  let activeRound = 0;
-  let humanIdx = 0;
-  let humanShots = 0;
-  let minOppBirds = 3;
-  let oppPigsPeak = 0;
-  let cpuShotSnapshot = false;
-  const resultShotRounds = new Set();
-  const roundCards = [];
-  const start = Date.now();
 
-  while (Date.now() - start < 130_000) {
-    if (await page.locator('.winner-screen').count()) break;
-    const st = await readSling().catch(() => null);
-    if (!st) {
-      await sleep(110);
-      continue;
-    }
-    if (st.oppBirds < minOppBirds) minOppBirds = st.oppBirds;
-    if (st.oppPigs > oppPigsPeak) oppPigsPeak = st.oppPigs;
-    if (!cpuShotSnapshot && (st.oppBirds < 3 || st.oppPigs > 0)) {
-      cpuShotSnapshot = true;
-      await shot('v5-sling-cpu-active.png');
-      log(`CPU joined the race: oppBirds=${st.oppBirds} oppPigs=${st.oppPigs} round=${st.round}`);
-    }
-    if (st.round !== activeRound) {
-      activeRound = st.round;
-      humanIdx = 0;
-    }
-    if (st.phase === 'result') {
-      if (!resultShotRounds.has(st.round)) {
-        resultShotRounds.add(st.round);
-        await sleep(420);
-        await shot(`v5-sling-result-r${st.round}.png`);
-        const card = await page.locator('.sling-result-wrap .echo-result-card').innerText().then((t) => t.replace(/\s+/g, ' ')).catch(() => 'no card');
-        roundCards.push(card.slice(0, 120));
-        log(`sling round ${st.round} card: ${card.slice(0, 120)}`);
-      }
-      await sleep(120);
-      continue;
-    }
-    if (st.phase === 'play' && !st.pending && !st.done) {
-      const plan = plans[st.round] ?? [];
-      if (humanIdx < plan.length) {
-        const [angle, power] = plan[humanIdx];
-        humanIdx += 1;
-        const expectBirds = st.birds - 1;
-        await dragSling(angle, power);
-        humanShots += 1;
-        await page
-          .waitForFunction(
-            (eb) => {
-              if (document.querySelector('.winner-screen')) return true;
-              const el = document.querySelector('.sling-battlefield');
-              if (!el) return false;
-              return el.getAttribute('data-phase') === 'result' || Number(el.getAttribute('data-birds')) === eb;
-            },
-            expectBirds,
-            { timeout: 5000 },
-          )
-          .catch(() => {});
-        log(`sling human shot #${humanShots}: round ${st.round} ${angle}° ${power}`);
-      }
-    }
-    await sleep(85);
-  }
+  /* Map 1 — Pig Hut: 2 shots, 1 bird left. Score: 300 pigs + 500 clear + 150 bird = 950 */
+  await fireAndWaitShot(0, 0.37);
+  let st = await readSling();
+  log('map 1 shot 1:', { birds: st.birds, pigs: st.pigs, score: st.score });
+  assert(st.score === 200 && st.pigs === 2, 'map 1 shot 1 knocks 2 pigs (+200)');
+  await fireAndWaitShot(0, 0.51, { final: true });
+  st = await readSling();
+  log('map 1 cleared:', { phase: st.phase, maps: st.maps, score: st.score });
+  assert(st.phase === 'result' && st.maps === 1 && st.score === 950, 'map 1 cleared for 950 pts');
+  await page.waitForSelector('.sling-result-wrap .echo-result-card', { timeout: 3000 });
+  await sleep(350);
+  const card1 = (await page.locator('.sling-result-wrap .echo-result-card').innerText()).replace(/\s+/g, ' ');
+  log('map 1 card:', card1);
+  assert(/MAP 1 CLEARED/i.test(card1) && /950 pts/i.test(card1), 'solo map result card shows clear + score');
+  await shot('v6-sling-map1-clear.png');
 
-  log(
-    'sling solo: human shots',
-    humanShots,
-    '| minOppBirds',
-    minOppBirds,
-    '| oppPigsPeak',
-    oppPigsPeak,
-    '| round cards:',
-    roundCards.join(' || '),
+  /* Map 2 — Twin Towers: 2 shots, 1 bird left. Score: +100 +200 +500 +150 = +950 → 1900 */
+  await page.waitForFunction(
+    () => {
+      const el = document.querySelector('.sling-battlefield');
+      return el && el.getAttribute('data-phase') === 'play' && el.getAttribute('data-round') === '2' && el.getAttribute('data-pending') === '0';
+    },
+    null,
+    { timeout: 9000 },
   );
-  await page.waitForSelector('.winner-screen', { timeout: 12000 });
+  await sleep(300);
+  assert((await readSling()).score === 950, 'map 2 starts with map 1 score carried over');
+  await shot('v6-sling-map2-start.png');
+  await fireAndWaitShot(0, 0.19);
+  st = await readSling();
+  log('map 2 shot 1:', { birds: st.birds, pigs: st.pigs, score: st.score });
+  assert(st.score === 1050 && st.pigs === 1, 'map 2 shot 1 knocks 1 pig (+100)');
+  await fireAndWaitShot(30, 0.49, { final: true });
+  st = await readSling();
+  log('map 2 cleared:', { phase: st.phase, maps: st.maps, score: st.score });
+  assert(st.phase === 'result' && st.maps === 2 && st.score === 1900, 'map 2 cleared for 1900 total');
+
+  /* Map 3 — Stone Fort: 1-shot domino clear, 2 birds left. +300 +500 +300 = +1100 → 3000 → run complete */
+  await page.waitForFunction(
+    () => {
+      const el = document.querySelector('.sling-battlefield');
+      return el && el.getAttribute('data-phase') === 'play' && el.getAttribute('data-round') === '3' && el.getAttribute('data-pending') === '0';
+    },
+    null,
+    { timeout: 9000 },
+  );
+  await sleep(300);
+  await shot('v6-sling-map3-start.png');
+  await dragSling(0, 0.37);
+  await page.waitForSelector('.winner-screen', { timeout: 9000 });
   await sleep(800);
   const title = (await page.locator('.winner-title').innerText()).replace(/\s+/g, ' ');
-  const series = (await page.locator('.series-strip-val').innerText()).replace(/\s+/g, ' ');
-  const cards = await page.locator('.final-card').allInnerTexts();
-  log('FOWL PLAY vs CPU winner:', title, '| series:', series, '| cards:', cards.map((c) => c.replace(/\s+/g, ' ')).join(' || '));
-  assert(minOppBirds <= 2 || oppPigsPeak >= 1, 'CPU flung a bird and/or knocked pigs');
-  assert(cards.length === 2, 'fowl play vs CPU winner shows both cards');
-  assert(cards.some((c) => /CPU/i.test(c)), 'CPU card appears on fowl play winner');
-  assert(/Alex\s+\d\s+—\s+\d\s+CPU/.test(series), 'series is Alex vs CPU');
-  await assertNoPageScroll('fowl play vs CPU winner');
-  await shot('v5-sling-winner.png');
+  const score = await page.locator('.final-score').innerText();
+  const summary = (await page.locator('.final-summary').innerText()).replace(/\s+/g, ' ');
+  const best = (await page.locator('.solo-best-strip').innerText()).replace(/\s+/g, ' ');
+  log('FOWL PLAY solo winner:', title, '| score:', score, '|', summary, '|', best);
+  assert((await page.locator('.winner-solo').count()) === 1, 'fowl solo completes into NICE RUN winner');
+  assert(/NICE\s+RUN/i.test(title), 'solo winner title');
+  assert(score === '3000', `perfect 3-map run scores 3000 (got ${score})`);
+  assert(/3 of 3 maps · 3000 pts/i.test(summary), 'summary reports 3 of 3 maps');
+  assert(/NEW PERSONAL BEST/i.test(best), 'first run sets personal best');
+  await assertNoPageScroll('fowl solo winner');
+  await shot('v6-sling-winner.png');
+
   await backToSoloLobby();
-  assert((await page.locator('.solo-card').count()) === 5, 'back in solo lobby after fowl play');
-  await shot('v5-solo-lobby-after.png');
+  const chip = (await page.locator('[data-solo-card="sling"] .solo-best-chip').innerText().catch(() => '')).replace(/\s+/g, ' ');
+  log('fowl play lobby chip after run:', chip);
+  assert(/BEST\s+3000/i.test(chip), 'solo lobby stores Fowl Play best 3000');
+  await shot('v6-solo-lobby-fowl-best.png');
+
+  /* Out-of-birds run end: 3 weak shots on map 1 → run over, best stays 3000 */
+  await page.locator('[data-solo-card="sling"]').click();
+  await page.waitForFunction(() => {
+    const b = document.querySelector('[data-solo-play]');
+    return b && !b.disabled;
+  }, null, { timeout: 5000 });
+  await page.locator('[data-solo-play]').click();
+  await page.waitForSelector('.sling-screen', { timeout: 10000 });
+  await sleep(500);
+  for (let i = 0; i < 3; i++) {
+    const before = await readSling();
+    const expectBirds = before.birds - 1;
+    await dragSling(0, 0.15);
+    if (i < 2) {
+      await page.waitForFunction(
+        (eb) => {
+          const el = document.querySelector('.sling-battlefield');
+          return !!el && Number(el.getAttribute('data-birds')) === eb && el.getAttribute('data-pending') === '0';
+        },
+        expectBirds,
+        { timeout: 7000 },
+      );
+    } else {
+      await page.waitForSelector('.winner-screen', { timeout: 9000 });
+    }
+    await sleep(150);
+  }
+  await sleep(700);
+  const title2 = (await page.locator('.winner-title').innerText()).replace(/\s+/g, ' ');
+  const score2 = await page.locator('.final-score').innerText();
+  const summary2 = (await page.locator('.final-summary').innerText()).replace(/\s+/g, ' ');
+  const best2 = (await page.locator('.solo-best-strip').innerText()).replace(/\s+/g, ' ');
+  log('FOWL PLAY out-of-birds run:', title2, '| score:', score2, '|', summary2, '|', best2);
+  assert(/NICE\s+RUN/i.test(title2) && score2 === '0' && /0 of 3 maps/i.test(summary2), 'out-of-birds ends run with 0 maps / 0 pts');
+  assert(/PERSONAL BEST/i.test(best2) && /3000/.test(best2), 'best stays 3000 after a weaker run');
+  await shot('v6-sling-run-over.png');
+  await backToSoloLobby();
 }
 
 console.log('\n=== CONSOLE LOGS ===\n' + (logs.length ? logs.join('\n') : 'none'));

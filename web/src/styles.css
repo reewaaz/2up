@@ -6880,15 +6880,24 @@ html.is-typing .landing-screen .hero-games {
 
 .solo-lobby-screen {
   height: 100dvh;
-  padding-bottom: calc(10px + var(--safe-bottom));
+  padding-bottom: calc(4px + var(--safe-bottom));
   overflow: hidden;
 }
 
 .solo-lobby-screen .topbar {
-  min-height: 50px;
-  padding-top: calc(10px + var(--safe-top));
-  padding-bottom: 4px;
+  min-height: 46px;
+  padding-top: calc(8px + var(--safe-top));
+  padding-bottom: 3px;
   flex: none;
+}
+
+.solo-lobby-screen .topbar .logo {
+  font-size: 26px;
+}
+
+.solo-lobby-screen .topbar .icon-btn {
+  width: 38px;
+  height: 38px;
 }
 
 .solo-top-chip {
@@ -6907,7 +6916,7 @@ html.is-typing .landing-screen .hero-games {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   overflow: hidden;
 }
 
@@ -6915,20 +6924,20 @@ html.is-typing .landing-screen .hero-games {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 10px 12px;
+  gap: 10px;
+  padding: 8px 11px;
   border: 2.5px solid var(--ink);
-  border-radius: 20px;
+  border-radius: 18px;
   background: linear-gradient(135deg, #ffe8c7 0%, #ffd8ee 55%, #d8f4ff 100%);
-  box-shadow: 4px 4px 0 var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
 }
 
 .solo-hero-avatar {
-  width: 48px;
-  height: 48px;
+  width: 42px;
+  height: 42px;
   border-width: 2px;
   box-shadow: 2px 2px 0 var(--ink);
-  font-size: 26px;
+  font-size: 23px;
 }
 
 .solo-hero-text {
@@ -6974,10 +6983,11 @@ html.is-typing .landing-screen .hero-games {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 2px 6px 8px 2px;
+  padding: 2px 6px 78px 2px;
   scrollbar-width: thin;
 }
 
@@ -7097,15 +7107,15 @@ html.is-typing .landing-screen .hero-games {
   border-color: var(--ink);
 }
 
-@media (max-height: 780px) {
+@media (max-height: 820px) {
   .solo-card {
     padding: 8px 10px;
   }
 
   .solo-card-icon {
-    width: 40px;
-    height: 40px;
-    font-size: 21px;
+    width: 38px;
+    height: 38px;
+    font-size: 20px;
   }
 
   .solo-card-title {
@@ -7123,18 +7133,25 @@ html.is-typing .landing-screen .hero-games {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 3px;
 }
 
 .solo-cta .btn-lg {
-  padding: 13px 18px;
-  font-size: 19px;
+  padding: 11px 16px;
+  border-radius: 17px;
+  font-size: 18px;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.solo-cta .btn-lg:active {
+  transform: translate(3px, 3px);
+  box-shadow: 0 0 0 var(--ink);
 }
 
 .solo-leave {
-  padding: 2px 4px;
-  font-size: 11px;
-  line-height: 1.2;
+  padding: 1px 4px;
+  font-size: 10.5px;
+  line-height: 1.25;
 }
 
 /* --------------------------------------------------------------------------
@@ -7333,7 +7350,8 @@ html.is-typing .landing-screen .hero-games {
   letter-spacing: 0.08em;
 }
 
-.bubble-strip.is-solo .bubble-side {
+.bubble-strip.is-solo .bubble-side,
+.sling-strip.is-solo .sling-side {
   flex: 1 1 100%;
 }
 

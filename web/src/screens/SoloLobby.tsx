@@ -38,6 +38,28 @@ export function SoloLobby({ room, onSetGame, onStart, onLeave }: SoloLobbyProps)
           </div>
         </section>
 
+        {/* Primary action stays above the scrolling game list so browser bottom bars can't hide it. */}
+        <section className="solo-cta">
+          <button
+            type="button"
+            className="btn btn-lg btn-block btn-acid"
+            data-solo-play
+            disabled={!selectedMeta}
+            onClick={() => {
+              if (!selectedMeta) return;
+              sfx.select();
+              haptics.select();
+              onStart();
+            }}
+          >
+            {selectedMeta ? `PLAY ${selectedMeta.title.toUpperCase()} ` : 'PICK A GAME '}
+            <span className="btn-arrow">→</span>
+          </button>
+          <button type="button" className="text-link solo-leave" onClick={onLeave}>
+            ← Back to home
+          </button>
+        </section>
+
         <section className="solo-picker">
           <div className="section-head">
             <h2>PICK YOUR SOLO RUN</h2>
@@ -78,6 +100,8 @@ export function SoloLobby({ room, onSetGame, onStart, onLeave }: SoloLobbyProps)
                       <span className="solo-best-chip">
                         BEST <b>{best}</b>
                       </span>
+                    ) : g.id === 'sling' ? (
+                      <span className="solo-best-chip">3-MAP RUN</span>
                     ) : null}
                     <span className={`solo-card-check ${active ? 'is-on' : ''}`} aria-hidden="true">
                       {active ? '✓' : '→'}
@@ -87,27 +111,6 @@ export function SoloLobby({ room, onSetGame, onStart, onLeave }: SoloLobbyProps)
               );
             })}
           </div>
-        </section>
-
-        <section className="solo-cta">
-          <button
-            type="button"
-            className="btn btn-lg btn-block btn-acid"
-            data-solo-play
-            disabled={!selectedMeta}
-            onClick={() => {
-              if (!selectedMeta) return;
-              sfx.select();
-              haptics.select();
-              onStart();
-            }}
-          >
-            {selectedMeta ? `PLAY ${selectedMeta.title.toUpperCase()} ` : 'PICK A GAME '}
-            <span className="btn-arrow">→</span>
-          </button>
-          <button type="button" className="text-link solo-leave" onClick={onLeave}>
-            ← Back to home
-          </button>
         </section>
       </main>
     </div>

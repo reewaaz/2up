@@ -29,6 +29,7 @@ import {
   drop4FindLine,
   drop4IsFull,
   hintPattern,
+  isCpuSoloGame,
   isGuessCorrect,
   levenshtein,
   mergeBestTile,
@@ -135,10 +136,11 @@ check(
   'solo catalog includes tank, sling, bubble, merge, memory',
 );
 check(
-  SOLO_GAMES.filter((g) => g.solo && ['tank', 'sling'].includes(g.id)).length === 2 &&
-    SOLO_GAMES.filter((g) => !['tank', 'sling'].includes(g.id)).length === 3,
-  'two CPU solo games and three score-run solo games',
+  isCpuSoloGame('tank') && !isCpuSoloGame('sling') && !isCpuSoloGame('bubble'),
+  'only Tank Tussle is solo-vs-CPU; Fowl Play solo is a score chase',
 );
+check(SOLO_GAMES.filter((g) => isCpuSoloGame(g.id)).length === 1, 'one CPU solo game');
+check(SOLO_GAMES.filter((g) => !isCpuSoloGame(g.id)).length === 4, 'four score-run solo games');
 
 /* -------------------------------- Merge Up ------------------------------- */
 {

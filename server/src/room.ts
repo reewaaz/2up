@@ -56,6 +56,7 @@ import {
   SLING_LAYOUTS,
   SLING_RESULT_MS,
   SLING_ROUND_MS,
+  SLING_SOLO_RESULT_MS,
   SLING_TARGET_WINS,
   TANK_MAX_HP,
   TANK_RESULT_MS,
@@ -324,7 +325,8 @@ interface SlingInternal {
   phase: 'play' | 'result';
   roundIndex: number;
   solo: boolean;
-  aiNextShotMs: number;
+  soloScore: number;
+  soloMapsCleared: number;
   layout: SlingObject[];
   players: [SlingPlayerInternal, SlingPlayerInternal];
   roundsWon: [number, number];
@@ -1777,7 +1779,8 @@ function createSlingGame(solo = false): SlingInternal {
     phase: 'play',
     roundIndex: 1,
     solo,
-    aiNextShotMs: 1500 + secureRandomInt(500),
+    soloScore: 0,
+    soloMapsCleared: 0,
     layout,
     players: [makeSlingPlayer(layout), makeSlingPlayer(layout)],
     roundsWon: [0, 0],
@@ -1802,7 +1805,30 @@ function slingFreshRound(room: Room, g: SlingInternal): void {
   g.pendingResolveMs = null;
   g.pendingReason = null;
   g.result = null;
-  g.aiNextShotMs = 1500 + secureRandomInt(500);
+  room.dirty = true;
+}
+
+/* --------------------------- Fowl Play solo run --------------------------- */
+
+function finishSoloSling(room: Room, g: SlingInternal, mapsCleared: number): void {
+  finishGame(
+    room,
+    1,
+    [g.soloScore, 0],
+    [`${mapsCleared} of ${SLING_LAYOUTS.length} maps · ${g.soloScore} pts`, 'solo run'],
+  );
+}
+
+function slingSoloNextMap(room: Room, g: SlingInternal): void {
+  g.roundIndex = Math.min(SLING_LAYOUTS.length, g.roundIndex + 1);
+  g.layout = slingCloneLayout(SLING_LAYOUTS[g.roundIndex - 1]);
+  g.players = [makeSlingPlayer(g.layout), makeSlingPlayer(g.layout)];
+  g.phase = 'play';
+  g.roundRemainingMs = SLING_ROUND_MS;
+  g.resultRemainingMs = 0;
+  g.pendingResolveMs = null;
+  g.pendingReason = null;
+  g.result = null;
   room.dirty = true;
 }
 
@@ -1827,6 +1853,7 @@ function slingScheduleResolve(
 
 function slingFire(room: Room, g: SlingInternal, slot: Slot, rawAngle: unknown, rawPower: unknown): void {
   if (g.phase !== 'play' || g.pendingResolveMs !== null) return;
+  if (g.solo && slot !== 1) return;
   const p = g.players[slotIndex(slot)];
   if (!p || p.done || p.birdsLeft <= 0) return;
   const angle = Number(rawAngle);
@@ -1854,6 +1881,25 @@ function slingFire(room: Room, g: SlingInternal, slot: Slot, rawAngle: unknown, 
     hitId: out.hitId,
     knockedIds: [...out.knockedIds],
   };
+
+  if (g.solo) {
+    // Solo 3-map score chase: 100/pig, 500 clear bonus + 150 per unused bird.
+    g.soloScore += knockedPigs * 100;
+    const total = slingTotalPigs(g.layout);
+    if (p.pigsKnocked >= total) {
+      g.soloScore += 500 + p.birdsLeft * 150;
+      g.soloMapsCleared += 1;
+      p.done = true;
+      slingScheduleResolve(room, g, out.flightMs, 'cleared');
+    } else if (p.birdsLeft <= 0) {
+      p.done = true;
+      slingScheduleResolve(room, g, out.flightMs + 700, 'more');
+    } else {
+      room.dirty = true;
+    }
+    return;
+  }
+
   slingCheckDone(g);
 
   const total = slingTotalPigs(g.layout);
@@ -1891,43 +1937,14 @@ function resolveSlingRound(room: Room, g: SlingInternal, reason: SlingResultReas
   room.dirty = true;
 }
 
-/** CPU slingshot brain: scans arcs against its own tower copy, hits ~55% of the time, otherwise lands short. */
-function slingCpuChooseShot(g: SlingInternal): { angle: number; power: number } {
-  const cpu = g.players[1];
-  const alive = [...cpu.alive];
-  const pigIds = new Set(g.layout.filter((o) => o.kind === 'pig').map((o) => o.id));
-  let bestPigs = 0;
-  const good: { angle: number; power: number }[] = [];
-  let missBest: { angle: number; power: number; x: number } | null = null;
-  for (let angle = 0; angle <= 80; angle += 2) {
-    for (let pi = 20; pi <= 100; pi += 4) {
-      const power = pi / 100;
-      const out = simulateSlingShot({ layout: g.layout, alive, angle, power });
-      let pigs = 0;
-      for (const id of out.knockedIds) if (pigIds.has(id)) pigs += 1;
-      if (pigs > bestPigs) {
-        bestPigs = pigs;
-        good.length = 0;
-        good.push({ angle, power });
-      } else if (pigs === bestPigs && pigs > 0) {
-        good.push({ angle, power });
-      }
-      if (pigs === 0 && (!missBest || out.impactX > missBest.x)) {
-        missBest = { angle, power, x: out.impactX };
-      }
-    }
-  }
-  if (bestPigs > 0 && good.length && secureRandomInt(100) < 55) {
-    return good[secureRandomInt(good.length)];
-  }
-  if (missBest) return { angle: missBest.angle, power: missBest.power };
-  return { angle: 0, power: 0.15 };
-}
-
 function tickSling(room: Room, g: SlingInternal, dt: number): void {
   if (g.phase === 'result') {
     g.resultRemainingMs -= dt;
     if (g.resultRemainingMs > 0) return;
+    if (g.solo) {
+      slingSoloNextMap(room, g);
+      return;
+    }
     if (g.roundsWon[0] >= SLING_TARGET_WINS || g.roundsWon[1] >= SLING_TARGET_WINS) {
       const winner: Slot = g.roundsWon[0] > g.roundsWon[1] ? 1 : 2;
       finishGame(
@@ -1944,29 +1961,29 @@ function tickSling(room: Room, g: SlingInternal, dt: number): void {
 
   if (g.pendingResolveMs !== null) {
     g.pendingResolveMs -= dt;
-    if (g.pendingResolveMs <= 0) resolveSlingRound(room, g, g.pendingReason ?? 'more');
-    return;
-  }
-
-  if (g.solo) {
-    const cpu = g.players[1];
-    if (!cpu.done && cpu.birdsLeft > 0) {
-      g.aiNextShotMs -= dt;
-      if (g.aiNextShotMs <= 0) {
-        const pick = slingCpuChooseShot(g);
-        slingFire(room, g, 2, pick.angle, pick.power);
-        if (g.pendingResolveMs !== null) return;
-        const flight = g.players[1].lastShot?.flightMs ?? 650;
-        g.aiNextShotMs = flight + 1800 + secureRandomInt(600);
+    if (g.pendingResolveMs > 0) return;
+    if (g.solo) {
+      if (g.pendingReason === 'cleared' && g.roundIndex < SLING_LAYOUTS.length) {
+        g.phase = 'result';
+        g.resultRemainingMs = SLING_SOLO_RESULT_MS;
+        g.pendingResolveMs = null;
+        g.pendingReason = null;
+        g.result = { winnerSlot: 1, tie: false, reason: 'cleared' };
         room.dirty = true;
+      } else {
+        finishSoloSling(room, g, g.soloMapsCleared);
       }
+      return;
     }
+    resolveSlingRound(room, g, g.pendingReason ?? 'more');
+    return;
   }
 
   g.roundRemainingMs -= dt;
   if (g.roundRemainingMs <= 0) {
     g.roundRemainingMs = 0;
-    resolveSlingRound(room, g, 'time');
+    if (g.solo) finishSoloSling(room, g, g.soloMapsCleared);
+    else resolveSlingRound(room, g, 'time');
   }
 }
 
@@ -1991,12 +2008,12 @@ function buildSlingPublic(g: SlingInternal, slot: Slot): PublicSlingState {
     layout: slingCloneLayout(g.layout),
     alive: g.layout.filter((o) => you.alive.has(o.id)).map((o) => o.id),
     birdsLeft: you.birdsLeft,
-    oppBirdsLeft: opp.birdsLeft,
+    oppBirdsLeft: g.solo ? 0 : opp.birdsLeft,
     pigsKnocked: you.pigsKnocked,
-    oppPigsKnocked: opp.pigsKnocked,
+    oppPigsKnocked: g.solo ? 0 : opp.pigsKnocked,
     totalPigs: slingTotalPigs(g.layout),
     done: you.done,
-    oppDone: opp.done,
+    oppDone: g.solo ? false : opp.done,
     lastShot: last
       ? {
           id: last.id,
@@ -2013,6 +2030,10 @@ function buildSlingPublic(g: SlingInternal, slot: Slot): PublicSlingState {
     roundRemainingMs: Math.max(0, Math.round(g.roundRemainingMs)),
     roundsWon: [g.roundsWon[0], g.roundsWon[1]],
     result,
+    solo: g.solo ? true : undefined,
+    score: g.solo ? g.soloScore : undefined,
+    mapsCleared: g.solo ? g.soloMapsCleared : undefined,
+    totalMaps: g.solo ? SLING_LAYOUTS.length : undefined,
   };
 }
 

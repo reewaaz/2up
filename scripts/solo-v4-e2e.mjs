@@ -625,7 +625,7 @@ await A.page.waitForSelector('.solo-lobby-screen', { timeout: 15000 });
 await sleep(500);
 await assertNoPageScroll(A.page, 'solo lobby');
 assert((await A.page.locator('.solo-card').count()) === 5, 'solo lobby lists 5 solo games');
-assert((await A.page.locator('.solo-cpu-chip').count()) === 2, 'two solo games advertise VS CPU');
+assert((await A.page.locator('.solo-cpu-chip').count()) === 1, 'only Tank advertises VS CPU');
 assert((await A.page.locator('[data-solo-play]').isDisabled()), 'solo play disabled before picking');
 await shot(A.page, 'v4-solo-lobby.png');
 
