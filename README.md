@@ -2,7 +2,7 @@
 
 Head-to-head party games for two people on two phones. Share a link or a 4-letter room code, lock in, and settle it.
 
-**Eight games, one session rivalry:**
+**Eleven games, one session rivalry:**
 
 | Game | What happens |
 | --- | --- |
@@ -14,8 +14,11 @@ Head-to-head party games for two people on two phones. Share a link or a 4-lette
 | 🌈 **Color Echo** | Simon-style memory race, first to 3. Watch a glowing 4-pad sequence with musical notes, repeat it before your rival; lengths grow 3 → 4 → 5… Wrong pad = out for the round. |
 | 🧩 **Grid Grab** | Turn-based 4×4 connect-3 duel, first to 2 rounds. Claim a tile per turn (9-second shot clock), line up three in a row; board-full/timeout falls back to tile count. |
 | ✊ **Showdown** | Rock-paper-scissors, first to 3. Pick a hand before the 6-second timer, slam-in reveal, ties replay, AFK gives the round away. |
+| 💣 **Tank Tussle** | Turn-based artillery duel, best of 3. Drag back to set angle & power, lob shells over procedural hills with changing wind. Direct hits or splash damage; 20-second turns, 90-second rounds, HP tiebreak on time. |
+| 🐦 **Fowl Play** | Angry Birds-style tower-toppling race, first to 2. Both phones fling 3 birds at identical towers of pigs, wood & stone — hit a support and everything it holds tumbles. Most pigs down (then fewest birds used) wins the round. |
+| 🫧 **Bubble Breaker** | 45-second score race on identical seeded 8×10 bubble boards. Tap any connected group of 2+ same-colour bubbles to pop them; bubbles fall and empty columns collapse. Big groups score big; most points wins (bubble count is the tiebreak). |
 
-Plus: **🎲 Surprise Me** random game picker for the host, a **series leader crown** on the winner screen once someone leads by 3+ wins, QR/link invites, rematch voting, pause-on-drop reconnect and a live "SERIES" tally across rematches and game swaps.
+Plus: **🎲 Surprise Me** random game picker for the host, a **series leader crown** on the winner screen once someone leads by 3+ wins, QR/link invites, rematch voting, pause-on-drop reconnect and a live "SERIES" tally across rematches and game swaps. Tank shells, tower collapses and bubble boards use deterministic simulations in `shared/src/arcade.ts` shared by the server (or browser host) and both phones, so trajectories and physics match frame-for-frame.
 
 Built for phones: portrait-first, safe-area aware, installable PWA, synthesized WebAudio sound, `navigator.vibrate` haptics, and a Three.js backdrop of glossy floating shapes. Scores persist across rematches and game swaps in a room ("SERIES · Alex 2 — 1 Sam").
 
@@ -110,6 +113,8 @@ Built with `npm run build:pages` into `docs/` (`VITE_STATIC_ONLINE=1`, base `/2u
 ├─ shared/src/          Game types, socket protocol, constants, quiz + doodle + mind content, pure logic
 │  ├─ types.ts
 │  ├─ logic.ts          scoring helpers, fuzzy guess matching, hint patterns, prompt/quiz pickers
+│  ├─ arcade.ts         Tank Tussle ballistics, Fowl Play topple sim, Bubble Breaker grid logic (server + client)
+│  ├─ sling-data.ts     Three hand-built Fowl Play tower layouts with held/supported dependencies
 │  ├─ quiz-data.ts      121 trivia seeds across 8 categories
 │  ├─ doodle-data.ts    120 drawable prompts across 3 difficulty tiers
 │  └─ mind-data.ts      40 preference prompts with 4 options each
@@ -119,7 +124,7 @@ Built with `npm run build:pages` into `docs/` (`VITE_STATIC_ONLINE=1`, base `/2u
 ├─ web/src/
 │  ├─ App.tsx           Socket lifecycle, session rejoin, screen switching, backdrops
 │  ├─ screens/          Landing, Lobby, Countdown, GameScreen, Winner
-│  ├─ games/            QuizClash, DoodleDash, TapBattle, QuickDraw, MindMatch, ColorEcho, GridGrab, Showdown
+│  ├─ games/            QuizClash, DoodleDash, TapBattle, QuickDraw, MindMatch, ColorEcho, GridGrab, Showdown, TankTussle, FowlPlay, BubbleBreaker
 │  ├─ components/       VibeScene (three.js backdrop), TapOrb, DrawingBoard, VersusHeader, …
 │  ├─ lib/              socket (Socket.IO / serverless switch), staticOnline (MQTT host-authoritative), sound synth, haptics, prefs, storage, hooks
 │  └─ styles.css        Full design system (no CSS framework)
@@ -139,8 +144,9 @@ Built with `npm run build:pages` into `docs/` (`VITE_STATIC_ONLINE=1`, base `/2u
 | `npm run build:pages` | Build the static GitHub Pages version into `docs/` (serverless MQTT transport, base `/2up/`) |
 | `npm run typecheck` | Strict TypeScript check across shared/server/web |
 | `npm run test:e2e` | Full two-phone Playwright run (needs the server running and system Chrome) |
-| `npm run test:new-games` | Drives the four arcade additions end-to-end (Surprise Me, Mind Match, Color Echo, Grid Grab, Showdown, series crown) |
-| `npm run validate:shared` | Content + pure-logic integrity checks (quiz/doodle/mind pools, hints, fuzzy matching, catalog, Web Crypto helpers) |
+| `npm run test:new-games` | Drives the first arcade wave end-to-end (Surprise Me, Mind Match, Color Echo, Grid Grab, Showdown, series crown) |
+| `npm run test:arcade` | Drives the physics/puzzle wave end-to-end (Tank Tussle best-of-3 with computed artillery shots, Fowl Play two-shot tower clears, Bubble Breaker full dual-board pop race) — supports `ONLY=bubble,tank,sling` |
+| `npm run validate:shared` | Content + pure-logic integrity checks (quiz/doodle/mind pools, hints, fuzzy matching, catalog, Web Crypto helpers, terrain fairness, tower collapse closure, bubble gravity solver) |
 | `node scripts/doodle-sync-test.mjs` | Two touch phones draw & solve two rounds; checks stroke sync in both directions (supports `DROP_B_DRAW=1` to prove self-healing) |
 | `node scripts/serve-docs.mjs` | Preview the built `docs/` at http://127.0.0.1:4100/2up/ |
 

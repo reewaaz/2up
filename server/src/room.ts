@@ -1,5 +1,8 @@
 import type { Server } from 'socket.io';
 import {
+  BUBBLE_COLS,
+  BUBBLE_ROWS,
+  BUBBLE_ROUND_MS,
   COUNTDOWN_MS,
   DOODLE_CHOOSE_MS,
   DOODLE_DRAW_MS,
@@ -37,11 +40,25 @@ import {
   RPS_REVEAL_MS,
   RPS_ROUND_MS,
   RPS_TARGET_WINS,
+  SLING_BIRDS,
+  SLING_LAYOUTS,
+  SLING_RESULT_MS,
+  SLING_ROUND_MS,
+  SLING_TARGET_WINS,
+  TANK_MAX_HP,
+  TANK_RESULT_MS,
+  TANK_ROUND_MS,
+  TANK_TANKS_X,
+  TANK_TARGET_WINS,
+  TANK_TURN_MS,
   TAP_READY_MS,
   TAP_RESULT_MS,
   TAP_ROUND_MS,
   TAP_ROUNDS_TO_WIN,
+  bubbleHasMoves,
   clamp,
+  createBubbleGrid,
+  createTankTerrain,
   formatRoomCode,
   getDoodleHintLevel,
   hintPattern,
@@ -50,10 +67,13 @@ import {
   pickDoodleOptions,
   pickMindPrompts,
   pickQuizQuestions,
+  popBubbleGroup,
   sanitizeIcon,
   sanitizeName,
   secureRandomInt,
   secureRandomString,
+  simulateSlingShot,
+  simulateTankShot,
   slotIndex,
   type ClientToServerEvents,
   type DoodleOption,
@@ -67,7 +87,10 @@ import {
   type GuessBubble,
   type MindPromptOption,
   type ProfilePayload,
+  type PublicBubbleState,
   type PublicDoodleState,
+  type PublicSlingResult,
+  type PublicSlingState,
   type PublicEchoResult,
   type PublicEchoState,
   type PublicGameOver,
@@ -82,6 +105,7 @@ import {
   type PublicRoom,
   type PublicRpsResult,
   type PublicRpsState,
+  type PublicTankState,
   type PublicTapState,
   type QuickDrawReason,
   type QuizReveal,
@@ -89,7 +113,11 @@ import {
   type RoomPhase,
   type RpsChoice,
   type ServerToClientEvents,
+  type SlingObject,
+  type SlingResultReason,
+  type SlingShotInfo,
   type Slot,
+  type TankShotOutcome,
 } from '../../shared/src/index.ts';
 import type { MindPrompt, QuizQuestion } from '../../shared/src/logic.ts';
 
@@ -232,6 +260,63 @@ interface RpsInternal {
   result: PublicRpsResult | null;
 }
 
+interface TankInternal {
+  gameId: 'tank';
+  phase: 'aim' | 'flying' | 'result';
+  roundIndex: number;
+  turnSlot: Slot;
+  hp: [number, number];
+  roundsWon: [number, number];
+  terrain: number[];
+  wind: number;
+  tanksX: [number, number];
+  turnRemainingMs: number;
+  roundRemainingMs: number;
+  phaseRemainingMs: number;
+  shot: { slot: Slot; angle: number; power: number; flightMs: number; outcome: TankShotOutcome } | null;
+  impact: { x: number; y: number; damage: number; hitSlot: Slot | null; direct: boolean } | null;
+  roundOver: boolean;
+  roundWinner: Slot | null;
+}
+
+interface SlingPlayerInternal {
+  alive: Set<string>;
+  birdsLeft: number;
+  pigsKnocked: number;
+  done: boolean;
+  lastShot: SlingShotInfo | null;
+}
+
+interface SlingInternal {
+  gameId: 'sling';
+  phase: 'play' | 'result';
+  roundIndex: number;
+  layout: SlingObject[];
+  players: [SlingPlayerInternal, SlingPlayerInternal];
+  roundsWon: [number, number];
+  roundRemainingMs: number;
+  resultRemainingMs: number;
+  pendingResolveMs: number | null;
+  pendingReason: SlingResultReason | null;
+  result: { winnerSlot: Slot | null; tie: boolean; reason: SlingResultReason } | null;
+  shotSeq: number;
+}
+
+interface BubblePlayerInternal {
+  grid: number[];
+  score: number;
+  popped: number;
+  done: boolean;
+}
+
+interface BubbleInternal {
+  gameId: 'bubble';
+  remainingMs: number;
+  cols: number;
+  rows: number;
+  players: [BubblePlayerInternal, BubblePlayerInternal];
+}
+
 type InternalGame =
   | QuizInternal
   | DoodleInternal
@@ -240,7 +325,10 @@ type InternalGame =
   | MindInternal
   | EchoInternal
   | GridInternal
-  | RpsInternal;
+  | RpsInternal
+  | TankInternal
+  | SlingInternal
+  | BubbleInternal;
 
 interface GameOverInternal {
   gameId: GameId;
@@ -1326,6 +1414,490 @@ function buildRpsPublic(g: RpsInternal, slot: Slot): PublicRpsState {
 }
 
 /* ------------------------------------------------------------------ */
+/* Tank Tussle                                                          */
+/* ------------------------------------------------------------------ */
+
+function tankFreshRound(g: TankInternal): void {
+  const played = g.roundsWon[0] + g.roundsWon[1];
+  g.roundIndex = Math.min(3, played + 1);
+  g.turnSlot = played % 2 === 0 ? 1 : 2;
+  g.hp = [TANK_MAX_HP, TANK_MAX_HP];
+  g.terrain = createTankTerrain(secureRandomInt(1_000_000_000));
+  g.wind = secureRandomInt(7) - 3;
+  g.tanksX = [TANK_TANKS_X[0], TANK_TANKS_X[1]];
+  g.phase = 'aim';
+  g.turnRemainingMs = TANK_TURN_MS;
+  g.roundRemainingMs = TANK_ROUND_MS;
+  g.phaseRemainingMs = 0;
+  g.shot = null;
+  g.impact = null;
+  g.roundOver = false;
+  g.roundWinner = null;
+}
+
+function createTankGame(): TankInternal {
+  const g: TankInternal = {
+    gameId: 'tank',
+    phase: 'aim',
+    roundIndex: 1,
+    turnSlot: 1,
+    hp: [TANK_MAX_HP, TANK_MAX_HP],
+    roundsWon: [0, 0],
+    terrain: [],
+    wind: 0,
+    tanksX: [TANK_TANKS_X[0], TANK_TANKS_X[1]],
+    turnRemainingMs: TANK_TURN_MS,
+    roundRemainingMs: TANK_ROUND_MS,
+    phaseRemainingMs: 0,
+    shot: null,
+    impact: null,
+    roundOver: false,
+    roundWinner: null,
+  };
+  tankFreshRound(g);
+  return g;
+}
+
+function tankFire(room: Room, g: TankInternal, slot: Slot, rawAngle: unknown, rawPower: unknown): void {
+  if (g.phase !== 'aim' || slot !== g.turnSlot) return;
+  const angle = Number(rawAngle);
+  const power = Number(rawPower);
+  if (!Number.isFinite(angle) || !Number.isFinite(power)) return;
+  const a = clamp(angle, 0, 85);
+  const p = clamp(power, 0, 1);
+  const outcome = simulateTankShot({
+    slot,
+    angle: a,
+    power: p,
+    terrain: g.terrain,
+    tanksX: g.tanksX,
+    wind: g.wind,
+  });
+  g.shot = { slot, angle: a, power: p, flightMs: outcome.flightMs, outcome };
+  g.phase = 'flying';
+  g.phaseRemainingMs = outcome.flightMs;
+  g.turnRemainingMs = 0;
+  g.impact = null;
+  g.roundOver = false;
+  g.roundWinner = null;
+  room.dirty = true;
+}
+
+function tickTank(room: Room, g: TankInternal, dt: number): void {
+  if (g.phase === 'aim') {
+    g.roundRemainingMs -= dt;
+    g.turnRemainingMs -= dt;
+    if (g.roundRemainingMs <= 0) {
+      g.roundRemainingMs = 0;
+      const winner: Slot | null = g.hp[0] === g.hp[1] ? null : g.hp[0] > g.hp[1] ? 1 : 2;
+      if (winner) g.roundsWon[slotIndex(winner)] += 1;
+      g.roundOver = true;
+      g.roundWinner = winner;
+      g.phase = 'result';
+      g.phaseRemainingMs = TANK_RESULT_MS;
+      g.turnRemainingMs = 0;
+      g.shot = null;
+      g.impact = null;
+      room.dirty = true;
+      return;
+    }
+    if (g.turnRemainingMs <= 0) {
+      g.turnSlot = otherSlot(g.turnSlot);
+      g.turnRemainingMs = TANK_TURN_MS;
+      room.dirty = true;
+    }
+    return;
+  }
+
+  if (g.phase === 'flying') {
+    g.phaseRemainingMs -= dt;
+    if (g.phaseRemainingMs > 0) return;
+    const shot = g.shot;
+    g.phase = 'result';
+    g.phaseRemainingMs = TANK_RESULT_MS;
+    g.turnRemainingMs = 0;
+    if (!shot) {
+      room.dirty = true;
+      return;
+    }
+    const out = shot.outcome;
+    for (let k = 0; k < 2; k++) g.hp[k] = Math.max(0, g.hp[k] - out.damage[k]);
+    g.impact = {
+      x: out.impactX,
+      y: out.impactY,
+      damage: out.hitSlot ? out.damage[slotIndex(out.hitSlot)] : 0,
+      hitSlot: out.hitSlot,
+      direct: out.direct,
+    };
+    if (g.hp[0] <= 0 || g.hp[1] <= 0) {
+      const winner: Slot | null = g.hp[0] <= 0 && g.hp[1] <= 0 ? null : g.hp[0] <= 0 ? 2 : 1;
+      if (winner) g.roundsWon[slotIndex(winner)] += 1;
+      g.roundOver = true;
+      g.roundWinner = winner;
+    } else {
+      g.roundOver = false;
+      g.roundWinner = null;
+    }
+    room.dirty = true;
+    return;
+  }
+
+  // result pause
+  g.phaseRemainingMs -= dt;
+  if (g.phaseRemainingMs > 0) return;
+  if (g.roundOver) {
+    if (g.roundsWon[0] >= TANK_TARGET_WINS || g.roundsWon[1] >= TANK_TARGET_WINS) {
+      const winner: Slot = g.roundsWon[0] > g.roundsWon[1] ? 1 : 2;
+      finishGame(
+        room,
+        winner,
+        [g.roundsWon[0], g.roundsWon[1]],
+        [`${g.roundsWon[0]} rounds won`, `${g.roundsWon[1]} rounds won`],
+      );
+    } else {
+      tankFreshRound(g);
+      room.dirty = true;
+    }
+  } else {
+    g.turnSlot = otherSlot(g.turnSlot);
+    g.phase = 'aim';
+    g.turnRemainingMs = TANK_TURN_MS;
+    g.shot = null;
+    g.impact = null;
+    room.dirty = true;
+  }
+}
+
+function buildTankPublic(g: TankInternal): PublicTankState {
+  const showShot = (g.phase === 'flying' || g.phase === 'result') && g.shot ? g.shot : null;
+  return {
+    gameId: 'tank',
+    phase: g.phase,
+    roundIndex: g.roundIndex,
+    turnSlot: g.turnSlot,
+    hp: [g.hp[0], g.hp[1]],
+    roundsWon: [g.roundsWon[0], g.roundsWon[1]],
+    turnRemainingMs: g.phase === 'aim' ? Math.max(0, Math.round(g.turnRemainingMs)) : 0,
+    roundRemainingMs: Math.max(0, Math.round(g.roundRemainingMs)),
+    phaseRemainingMs: Math.max(0, Math.round(g.phaseRemainingMs)),
+    terrain: [...g.terrain],
+    wind: g.wind,
+    tanksX: [g.tanksX[0], g.tanksX[1]],
+    shot: showShot
+      ? { slot: showShot.slot, angle: showShot.angle, power: showShot.power, flightMs: showShot.flightMs }
+      : null,
+    impact:
+      g.phase === 'result' && g.impact
+        ? {
+            x: g.impact.x,
+            y: g.impact.y,
+            damage: g.impact.damage,
+            hitSlot: g.impact.hitSlot,
+            direct: g.impact.direct,
+          }
+        : null,
+    roundOver: g.roundOver,
+    roundWinner: g.roundWinner,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Fowl Play                                                            */
+/* ------------------------------------------------------------------ */
+
+function slingCloneLayout(layout: SlingObject[]): SlingObject[] {
+  return layout.map((o) => ({ ...o, held: [...o.held] }));
+}
+
+function slingTotalPigs(layout: SlingObject[]): number {
+  let n = 0;
+  for (const o of layout) if (o.kind === 'pig') n += 1;
+  return n;
+}
+
+function makeSlingPlayer(layout: SlingObject[]): SlingPlayerInternal {
+  return {
+    alive: new Set(layout.map((o) => o.id)),
+    birdsLeft: SLING_BIRDS,
+    pigsKnocked: 0,
+    done: false,
+    lastShot: null,
+  };
+}
+
+function createSlingGame(): SlingInternal {
+  const layout = slingCloneLayout(SLING_LAYOUTS[0]);
+  return {
+    gameId: 'sling',
+    phase: 'play',
+    roundIndex: 1,
+    layout,
+    players: [makeSlingPlayer(layout), makeSlingPlayer(layout)],
+    roundsWon: [0, 0],
+    roundRemainingMs: SLING_ROUND_MS,
+    resultRemainingMs: 0,
+    pendingResolveMs: null,
+    pendingReason: null,
+    result: null,
+    shotSeq: 0,
+  };
+}
+
+function slingFreshRound(room: Room, g: SlingInternal): void {
+  const played = g.roundsWon[0] + g.roundsWon[1];
+  g.roundIndex = Math.min(3, played + 1);
+  const template = SLING_LAYOUTS[Math.min(SLING_LAYOUTS.length - 1, g.roundIndex - 1)];
+  g.layout = slingCloneLayout(template);
+  g.players = [makeSlingPlayer(g.layout), makeSlingPlayer(g.layout)];
+  g.phase = 'play';
+  g.roundRemainingMs = SLING_ROUND_MS;
+  g.resultRemainingMs = 0;
+  g.pendingResolveMs = null;
+  g.pendingReason = null;
+  g.result = null;
+  room.dirty = true;
+}
+
+function slingCheckDone(g: SlingInternal): void {
+  const total = slingTotalPigs(g.layout);
+  for (const p of g.players) {
+    if (p.pigsKnocked >= total || p.birdsLeft <= 0) p.done = true;
+  }
+}
+
+function slingScheduleResolve(
+  room: Room,
+  g: SlingInternal,
+  flightMs: number,
+  reason: SlingResultReason,
+): void {
+  const delay = Math.max(140, flightMs + 140);
+  g.pendingResolveMs = g.pendingResolveMs === null ? delay : Math.max(g.pendingResolveMs, delay);
+  if (!g.pendingReason) g.pendingReason = reason;
+  room.dirty = true;
+}
+
+function slingFire(room: Room, g: SlingInternal, slot: Slot, rawAngle: unknown, rawPower: unknown): void {
+  if (g.phase !== 'play' || g.pendingResolveMs !== null) return;
+  const p = g.players[slotIndex(slot)];
+  if (!p || p.done || p.birdsLeft <= 0) return;
+  const angle = Number(rawAngle);
+  const power = Number(rawPower);
+  if (!Number.isFinite(angle) || !Number.isFinite(power)) return;
+  const a = clamp(angle, 0, 85);
+  const pw = clamp(power, 0, 1);
+
+  const out = simulateSlingShot({ layout: g.layout, alive: [...p.alive], angle: a, power: pw });
+  const kindById = new Map(g.layout.map((o) => [o.id, o.kind]));
+  let knockedPigs = 0;
+  for (const id of out.knockedIds) {
+    if (p.alive.delete(id) && kindById.get(id) === 'pig') knockedPigs += 1;
+  }
+  p.pigsKnocked += knockedPigs;
+  p.birdsLeft = Math.max(0, p.birdsLeft - 1);
+  p.lastShot = {
+    id: ++g.shotSeq,
+    angle: a,
+    power: pw,
+    path: out.path,
+    flightMs: out.flightMs,
+    impactX: out.impactX,
+    impactY: out.impactY,
+    hitId: out.hitId,
+    knockedIds: [...out.knockedIds],
+  };
+  slingCheckDone(g);
+
+  const total = slingTotalPigs(g.layout);
+  const cleared = p.pigsKnocked >= total;
+  if (cleared) {
+    slingScheduleResolve(room, g, out.flightMs, 'cleared');
+  } else if (g.players[0].done && g.players[1].done) {
+    slingScheduleResolve(room, g, out.flightMs, g.roundRemainingMs <= 0 ? 'time' : 'more');
+  }
+  room.dirty = true;
+}
+
+function resolveSlingRound(room: Room, g: SlingInternal, reason: SlingResultReason): void {
+  const total = slingTotalPigs(g.layout);
+  const [a, b] = g.players;
+  const aAll = a.pigsKnocked >= total;
+  const bAll = b.pigsKnocked >= total;
+
+  let winner: Slot | null = null;
+  if (a.pigsKnocked !== b.pigsKnocked) winner = a.pigsKnocked > b.pigsKnocked ? 1 : 2;
+  else if (aAll !== bAll) winner = aAll ? 1 : 2;
+  else if (a.birdsLeft !== b.birdsLeft) winner = a.birdsLeft > b.birdsLeft ? 1 : 2;
+
+  let finalReason: SlingResultReason;
+  if (winner && (aAll || bAll)) finalReason = 'cleared';
+  else if (winner) finalReason = reason === 'time' ? 'time' : 'more';
+  else finalReason = 'tie';
+
+  if (winner) g.roundsWon[slotIndex(winner)] += 1;
+  g.phase = 'result';
+  g.resultRemainingMs = SLING_RESULT_MS;
+  g.pendingResolveMs = null;
+  g.pendingReason = null;
+  g.result = { winnerSlot: winner, tie: winner === null, reason: finalReason };
+  room.dirty = true;
+}
+
+function tickSling(room: Room, g: SlingInternal, dt: number): void {
+  if (g.phase === 'result') {
+    g.resultRemainingMs -= dt;
+    if (g.resultRemainingMs > 0) return;
+    if (g.roundsWon[0] >= SLING_TARGET_WINS || g.roundsWon[1] >= SLING_TARGET_WINS) {
+      const winner: Slot = g.roundsWon[0] > g.roundsWon[1] ? 1 : 2;
+      finishGame(
+        room,
+        winner,
+        [g.roundsWon[0], g.roundsWon[1]],
+        [`${g.roundsWon[0]} rounds won`, `${g.roundsWon[1]} rounds won`],
+      );
+    } else {
+      slingFreshRound(room, g);
+    }
+    return;
+  }
+
+  if (g.pendingResolveMs !== null) {
+    g.pendingResolveMs -= dt;
+    if (g.pendingResolveMs <= 0) resolveSlingRound(room, g, g.pendingReason ?? 'more');
+    return;
+  }
+
+  g.roundRemainingMs -= dt;
+  if (g.roundRemainingMs <= 0) {
+    g.roundRemainingMs = 0;
+    resolveSlingRound(room, g, 'time');
+  }
+}
+
+function buildSlingPublic(g: SlingInternal, slot: Slot): PublicSlingState {
+  const you = g.players[slotIndex(slot)];
+  const opp = g.players[slotIndex(otherSlot(slot))];
+  const result: PublicSlingResult | null =
+    g.phase === 'result' && g.result
+      ? {
+          winnerSlot: g.result.winnerSlot,
+          tie: g.result.tie,
+          reason: g.result.reason,
+          myPigs: you.pigsKnocked,
+          oppPigs: opp.pigsKnocked,
+        }
+      : null;
+  const last = g.phase === 'play' ? you.lastShot : null;
+  return {
+    gameId: 'sling',
+    phase: g.phase,
+    roundIndex: g.roundIndex,
+    layout: slingCloneLayout(g.layout),
+    alive: g.layout.filter((o) => you.alive.has(o.id)).map((o) => o.id),
+    birdsLeft: you.birdsLeft,
+    oppBirdsLeft: opp.birdsLeft,
+    pigsKnocked: you.pigsKnocked,
+    oppPigsKnocked: opp.pigsKnocked,
+    totalPigs: slingTotalPigs(g.layout),
+    done: you.done,
+    oppDone: opp.done,
+    lastShot: last
+      ? {
+          id: last.id,
+          angle: last.angle,
+          power: last.power,
+          path: [...last.path],
+          flightMs: last.flightMs,
+          impactX: last.impactX,
+          impactY: last.impactY,
+          hitId: last.hitId,
+          knockedIds: [...last.knockedIds],
+        }
+      : null,
+    roundRemainingMs: Math.max(0, Math.round(g.roundRemainingMs)),
+    roundsWon: [g.roundsWon[0], g.roundsWon[1]],
+    result,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Bubble Breaker                                                       */
+/* ------------------------------------------------------------------ */
+
+function bubbleFreshPlayer(grid: number[]): BubblePlayerInternal {
+  return { grid: [...grid], score: 0, popped: 0, done: false };
+}
+
+function createBubbleGame(): BubbleInternal {
+  const grid = createBubbleGrid(secureRandomInt(1_000_000_000), BUBBLE_COLS, BUBBLE_ROWS);
+  return {
+    gameId: 'bubble',
+    remainingMs: BUBBLE_ROUND_MS,
+    cols: BUBBLE_COLS,
+    rows: BUBBLE_ROWS,
+    players: [bubbleFreshPlayer(grid), bubbleFreshPlayer(grid)],
+  };
+}
+
+function finishBubble(room: Room, g: BubbleInternal): void {
+  const a = g.players[0];
+  const b = g.players[1];
+  let winner: Slot | null = null;
+  if (a.score !== b.score) winner = a.score > b.score ? 1 : 2;
+  else if (a.popped !== b.popped) winner = a.popped > b.popped ? 1 : 2;
+  finishGame(
+    room,
+    winner,
+    [a.score, b.score],
+    [`${a.popped} bubbles popped`, `${b.popped} bubbles popped`],
+  );
+}
+
+function bubblePop(room: Room, g: BubbleInternal, slot: Slot, rawIndex: unknown): void {
+  const p = g.players[slotIndex(slot)];
+  if (!p || p.done) return;
+  const index = Number(rawIndex);
+  if (!Number.isInteger(index) || index < 0 || index >= g.cols * g.rows) return;
+  const res = popBubbleGroup(p.grid, index, g.cols, g.rows);
+  if (!res) return;
+  p.grid = res.grid;
+  p.popped += res.popped;
+  p.score += res.points;
+  if (!bubbleHasMoves(p.grid, g.cols, g.rows)) p.done = true;
+  if (g.players[0].done && g.players[1].done) {
+    finishBubble(room, g);
+    return;
+  }
+  room.dirty = true;
+}
+
+function tickBubble(room: Room, g: BubbleInternal, dt: number): void {
+  g.remainingMs -= dt;
+  if (g.remainingMs <= 0) {
+    g.remainingMs = 0;
+    finishBubble(room, g);
+  }
+}
+
+function buildBubblePublic(g: BubbleInternal, slot: Slot): PublicBubbleState {
+  const you = g.players[slotIndex(slot)];
+  const opp = g.players[slotIndex(otherSlot(slot))];
+  return {
+    gameId: 'bubble',
+    remainingMs: Math.max(0, Math.round(g.remainingMs)),
+    cols: g.cols,
+    rows: g.rows,
+    board: [...you.grid],
+    score: you.score,
+    oppScore: opp.score,
+    popped: you.popped,
+    oppPopped: opp.popped,
+    done: you.done,
+    oppDone: opp.done,
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /* GameHub                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -1510,6 +2082,15 @@ export class GameHub {
       case 'rps':
         room.game = createRpsGame();
         break;
+      case 'tank':
+        room.game = createTankGame();
+        break;
+      case 'sling':
+        room.game = createSlingGame();
+        break;
+      case 'bubble':
+        room.game = createBubbleGame();
+        break;
     }
     room.dirty = true;
   }
@@ -1618,6 +2199,15 @@ export class GameHub {
         break;
       case 'rps:pick':
         if (g.gameId === 'rps') rpsPick(room, g, slot, action.choice);
+        break;
+      case 'tank:fire':
+        if (g.gameId === 'tank') tankFire(room, g, slot, action.angle, action.power);
+        break;
+      case 'sling:fire':
+        if (g.gameId === 'sling') slingFire(room, g, slot, action.angle, action.power);
+        break;
+      case 'bubble:pop':
+        if (g.gameId === 'bubble') bubblePop(room, g, slot, action.index);
         break;
       default:
         return;
@@ -1737,6 +2327,15 @@ export class GameHub {
         case 'rps':
           game = buildRpsPublic(g, slot);
           break;
+        case 'tank':
+          game = buildTankPublic(g);
+          break;
+        case 'sling':
+          game = buildSlingPublic(g, slot);
+          break;
+        case 'bubble':
+          game = buildBubblePublic(g, slot);
+          break;
       }
     }
 
@@ -1793,6 +2392,15 @@ export class GameHub {
         break;
       case 'rps':
         tickRps(room, g, dt);
+        break;
+      case 'tank':
+        tickTank(room, g, dt);
+        break;
+      case 'sling':
+        tickSling(room, g, dt);
+        break;
+      case 'bubble':
+        tickBubble(room, g, dt);
         break;
     }
   }

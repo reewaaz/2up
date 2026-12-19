@@ -1,4 +1,15 @@
-export type GameId = 'quiz' | 'doodle' | 'tap' | 'quickdraw' | 'mind' | 'echo' | 'grid' | 'rps';
+export type GameId =
+  | 'quiz'
+  | 'doodle'
+  | 'tap'
+  | 'quickdraw'
+  | 'mind'
+  | 'echo'
+  | 'grid'
+  | 'rps'
+  | 'tank'
+  | 'sling'
+  | 'bubble';
 export type Slot = 1 | 2;
 
 export const SLOTS: Slot[] = [1, 2];
@@ -57,6 +68,49 @@ export const RPS_ROUND_MS = 6_000;
 export const RPS_REVEAL_MS = 2_600;
 export const RPS_CHOICES = ['rock', 'paper', 'scissors'] as const;
 export type RpsChoice = (typeof RPS_CHOICES)[number];
+
+/* ------------------------------ Tank Tussle ------------------------------ */
+
+export const TANK_W = 560;
+export const TANK_H = 860;
+export const TANK_TERRAIN_SAMPLES = 48;
+export const TANK_GROUND_MIN = 600;
+export const TANK_GROUND_MAX = 770;
+export const TANK_TANKS_X: [number, number] = [92, 468];
+export const TANK_GRAVITY = 900;
+export const TANK_MAX_SPEED = 760;
+export const TANK_MIN_SPEED = 200;
+export const TANK_TURN_MS = 20_000;
+export const TANK_RESULT_MS = 2_700;
+export const TANK_ROUND_MS = 90_000;
+export const TANK_TARGET_WINS = 2;
+export const TANK_MAX_HP = 100;
+export const TANK_DIRECT_DAMAGE = 58;
+export const TANK_SPLASH_DAMAGE = 36;
+export const TANK_SPLASH_RADIUS = 105;
+
+/* ------------------------------- Fowl Play ------------------------------- */
+
+export const SLING_W = 560;
+export const SLING_H = 860;
+export const SLING_GROUND_Y = 792;
+export const SLING_ANCHOR_X = 90;
+export const SLING_ANCHOR_Y = 676;
+export const SLING_GRAVITY = 900;
+export const SLING_MAX_SPEED = 900;
+export const SLING_MIN_SPEED = 220;
+export const SLING_BIRDS = 3;
+export const SLING_TARGET_WINS = 2;
+export const SLING_ROUND_MS = 60_000;
+export const SLING_RESULT_MS = 3_000;
+export const SLING_BLAST_RADIUS = 30;
+
+/* ----------------------------- Bubble Breaker ---------------------------- */
+
+export const BUBBLE_COLS = 8;
+export const BUBBLE_ROWS = 10;
+export const BUBBLE_COLORS = 4;
+export const BUBBLE_ROUND_MS = 45_000;
 
 export interface GameMeta {
   id: GameId;
@@ -140,6 +194,33 @@ export const GAMES: GameMeta[] = [
     icon: '✊',
     accent: 'var(--butter)',
     tint: '#FFF1BF',
+  },
+  {
+    id: 'tank',
+    title: 'Tank Tussle',
+    tag: 'ARTILLERY · BEST OF 3',
+    blurb: 'Drag back, lob a shell, and blow them off the hill.',
+    icon: '💣',
+    accent: 'var(--tangerine)',
+    tint: '#FFE4C9',
+  },
+  {
+    id: 'sling',
+    title: 'Fowl Play',
+    tag: 'SLING · FIRST TO 2',
+    blurb: 'Fling birds. Topple towers. Out-crush your rival.',
+    icon: '🐦',
+    accent: 'var(--bubblegum)',
+    tint: '#FFD8EC',
+  },
+  {
+    id: 'bubble',
+    title: 'Bubble Breaker',
+    tag: 'PUZZLE · 45s RACE',
+    blurb: 'Pop matching bubbles. Clear the board. Outscore your rival.',
+    icon: '🫧',
+    accent: 'var(--cyan)',
+    tint: '#D8F6FF',
   },
 ];
 
@@ -396,6 +477,117 @@ export interface PublicRpsState {
   result: PublicRpsResult | null;
 }
 
+/* ------------------------------ Tank Tussle ------------------------------ */
+
+export type TankPhase = 'aim' | 'flying' | 'result';
+
+export interface PublicTankShot {
+  slot: Slot;
+  angle: number;
+  power: number;
+  flightMs: number;
+}
+
+export interface PublicTankImpact {
+  x: number;
+  y: number;
+  damage: number;
+  hitSlot: Slot | null;
+  direct: boolean;
+}
+
+export interface PublicTankState {
+  gameId: 'tank';
+  phase: TankPhase;
+  roundIndex: number;
+  turnSlot: Slot;
+  hp: [number, number];
+  roundsWon: [number, number];
+  turnRemainingMs: number;
+  roundRemainingMs: number;
+  phaseRemainingMs: number;
+  terrain: number[];
+  wind: number;
+  tanksX: [number, number];
+  shot: PublicTankShot | null;
+  impact: PublicTankImpact | null;
+  roundOver: boolean;
+  roundWinner: Slot | null;
+}
+
+/* ------------------------------- Fowl Play ------------------------------- */
+
+export type SlingKind = 'pig' | 'wood' | 'stone';
+
+export interface SlingObject {
+  id: string;
+  kind: SlingKind;
+  shape: 'circle' | 'rect';
+  x: number;
+  y: number;
+  r?: number;
+  w?: number;
+  h?: number;
+  held: string[];
+}
+
+export interface SlingShotInfo {
+  id: number;
+  angle: number;
+  power: number;
+  path: number[];
+  flightMs: number;
+  impactX: number;
+  impactY: number;
+  hitId: string | null;
+  knockedIds: string[];
+}
+
+export type SlingResultReason = 'cleared' | 'more' | 'tie' | 'time';
+
+export interface PublicSlingResult {
+  winnerSlot: Slot | null;
+  tie: boolean;
+  reason: SlingResultReason;
+  myPigs: number;
+  oppPigs: number;
+}
+
+export interface PublicSlingState {
+  gameId: 'sling';
+  phase: 'play' | 'result';
+  roundIndex: number;
+  layout: SlingObject[];
+  alive: string[];
+  birdsLeft: number;
+  oppBirdsLeft: number;
+  pigsKnocked: number;
+  oppPigsKnocked: number;
+  totalPigs: number;
+  done: boolean;
+  oppDone: boolean;
+  lastShot: SlingShotInfo | null;
+  roundRemainingMs: number;
+  roundsWon: [number, number];
+  result: PublicSlingResult | null;
+}
+
+/* ----------------------------- Bubble Breaker ---------------------------- */
+
+export interface PublicBubbleState {
+  gameId: 'bubble';
+  remainingMs: number;
+  cols: number;
+  rows: number;
+  board: number[];
+  score: number;
+  oppScore: number;
+  popped: number;
+  oppPopped: number;
+  done: boolean;
+  oppDone: boolean;
+}
+
 export type PublicGameState =
   | PublicQuizState
   | PublicDoodleState
@@ -404,7 +596,10 @@ export type PublicGameState =
   | PublicMindState
   | PublicEchoState
   | PublicGridState
-  | PublicRpsState;
+  | PublicRpsState
+  | PublicTankState
+  | PublicSlingState
+  | PublicBubbleState;
 
 export interface PublicGameOver {
   gameId: GameId;
@@ -446,7 +641,10 @@ export type GameAction =
   | { type: 'mind:answer'; option: number }
   | { type: 'echo:tap'; pad: number }
   | { type: 'grid:claim'; index: number }
-  | { type: 'rps:pick'; choice: RpsChoice };
+  | { type: 'rps:pick'; choice: RpsChoice }
+  | { type: 'tank:fire'; angle: number; power: number }
+  | { type: 'sling:fire'; angle: number; power: number }
+  | { type: 'bubble:pop'; index: number };
 
 export interface ProfilePayload {
   name: string;

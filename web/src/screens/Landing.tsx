@@ -15,7 +15,7 @@ interface LandingProps {
 }
 
 const MARQUEE =
-  'QUIZ CLASH ✦ DOODLE DASH ✦ TAP BATTLE ✦ QUICK DRAW ✦ MIND MATCH ✦ COLOR ECHO ✦ GRID GRAB ✦ SHOWDOWN ✦ TALK TRASH ✦ RUN IT BACK ✦ ';
+  'QUIZ CLASH ✦ DOODLE DASH ✦ TAP BATTLE ✦ QUICK DRAW ✦ MIND MATCH ✦ COLOR ECHO ✦ GRID GRAB ✦ SHOWDOWN ✦ TANK TUSSLE ✦ FOWL PLAY ✦ BUBBLE BREAKER ✦ TALK TRASH ✦ RUN IT BACK ✦ ';
 
 export function Landing({ connected, onCreate, onJoin }: LandingProps) {
   const [profile] = useState(() => loadProfile());
@@ -83,7 +83,7 @@ export function Landing({ connected, onCreate, onJoin }: LandingProps) {
               <span className="hl-pill">ONE</span> <span className="hl-swipe">WINNER.</span>
             </span>
           </h1>
-          <p className="hero-sub">Eight head-to-head party games for you and a rival. Share a link, lock in, talk trash.</p>
+          <p className="hero-sub">Eleven head-to-head party games for you and a rival. Share a link, lock in, talk trash.</p>
           <div className="hero-games" aria-hidden="true">
             <span className="hero-game hg-coral">🧠 Trivia</span>
             <span className="hero-game hg-butter">✏️ Draw</span>
@@ -91,8 +91,8 @@ export function Landing({ connected, onCreate, onJoin }: LandingProps) {
             <span className="hero-game hg-lime">💥 Reflex</span>
             <span className="hero-game hg-violet">🔮 Mind</span>
             <span className="hero-game hg-sky">🌈 Echo</span>
-            <span className="hero-game hg-lime">🧩 Grid</span>
-            <span className="hero-game hg-pink">✊ RPS</span>
+            <span className="hero-game hg-coral">💣 Tank</span>
+            <span className="hero-game hg-lime">🫧 Bubble</span>
           </div>
         </section>
 

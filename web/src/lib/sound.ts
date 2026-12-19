@@ -120,4 +120,21 @@ export const sfx = {
       tone({ freq, start: i * 0.14, dur: 0.25, gain: 0.07, type: 'triangle' });
     });
   },
+  launch(): void {
+    tone({ freq: 240, to: 660, dur: 0.2, gain: 0.07, type: 'sawtooth' });
+    tone({ freq: 130, to: 320, dur: 0.18, gain: 0.06, type: 'sine' });
+  },
+  boom(): void {
+    tone({ freq: 150, to: 44, dur: 0.38, gain: 0.17, type: 'sine' });
+    tone({ freq: 96, to: 36, dur: 0.26, gain: 0.09, type: 'square' });
+    tone({ freq: 720, to: 180, dur: 0.14, gain: 0.05, type: 'sawtooth' });
+  },
+  pop(): void {
+    tone({ freq: 520, to: 980, dur: 0.09, gain: 0.07, type: 'sine' });
+    tone({ freq: 280, to: 120, dur: 0.06, gain: 0.045, type: 'triangle' });
+  },
+  thud(): void {
+    tone({ freq: 120, to: 58, dur: 0.16, gain: 0.1, type: 'sine' });
+    tone({ freq: 300, to: 150, dur: 0.08, gain: 0.05, type: 'triangle' });
+  },
 };
