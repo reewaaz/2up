@@ -331,6 +331,40 @@ await pickSolo('sling', '.sling-screen');
   await assertNoPageScroll('sling solo');
   await shot('v6-sling-solo-start.png');
 
+  // Layout follows --app-height (real visible viewport) even when the CSS viewport is taller
+  // than the visible webview, as in in-app browser sheets where 100dvh overflows under toolbars.
+  {
+    const appH = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--app-height').trim());
+    assert(appH === `${await page.evaluate(() => innerHeight)}px`, `--app-height tracks innerHeight (${appH})`);
+    await page.evaluate(() => document.documentElement.style.setProperty('--app-height', '480px'));
+    await sleep(350);
+    const short = await page.evaluate(() => {
+      const rect = (s) => document.querySelector(s)?.getBoundingClientRect();
+      const arena = rect('.sling-battlefield');
+      const helper = rect('.sling-helper');
+      const screen = rect('.sling-screen');
+      return {
+        screenH: Math.round(screen?.height ?? 0),
+        arenaTop: Math.round(arena?.top ?? 0),
+        arenaBottom: Math.round(arena?.bottom ?? 0),
+        arenaH: Math.round(arena?.height ?? 0),
+        helperBottom: Math.round(helper?.bottom ?? 0),
+      };
+    });
+    log('short visible viewport (480px):', short);
+    assert(short.screenH === 480, 'screen is sized by --app-height');
+    assert(short.arenaH >= 200 && short.arenaBottom <= 480 && short.helperBottom <= 480, 'arena + helper fit inside the visible viewport');
+    await shot('v6-sling-short-viewport.png');
+    await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+    await sleep(450);
+    const restored = await page.evaluate(() => ({
+      appH: getComputedStyle(document.documentElement).getPropertyValue('--app-height').trim(),
+      screenH: Math.round(document.querySelector('.sling-screen')?.getBoundingClientRect().height ?? 0),
+      innerH: innerHeight,
+    }));
+    assert(restored.appH === `${restored.innerH}px` && restored.screenH === restored.innerH, 'resize restores the full visible height');
+  }
+
   const readSling = () =>
     page.evaluate(() => {
       const el = document.querySelector('.sling-battlefield');

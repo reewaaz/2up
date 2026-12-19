@@ -33,6 +33,29 @@ function readInset(kind: 'top' | 'bottom'): number {
   return value;
 }
 
+/**
+ * Tracks the real visible webview height.
+ *
+ * In some in-app browsers / Safari sheets the CSS `100dvh` unit resolves to the
+ * full screen while the actual webview is shorter (toolbars / host chrome
+ * overlap it), which pushes game controls under the bottom bar. innerHeight /
+ * visualViewport.height describe the truly visible viewport, so the shell sizes
+ * itself from `--app-height` instead of trusting 100dvh alone.
+ */
+export function measureAppHeight(): number {
+  const vv = window.visualViewport;
+  const vvH = vv && Number.isFinite(vv.height) && vv.height > 0 ? vv.height : 0;
+  const inner = window.innerHeight || document.documentElement.clientHeight || 0;
+  const h = vvH > 0 && inner > 0 ? Math.min(vvH, inner) : vvH || inner;
+  return Math.round(h);
+}
+
+export function applyViewportHeight(): void {
+  if (typeof document === 'undefined') return;
+  const h = measureAppHeight();
+  if (h > 0) document.documentElement.style.setProperty('--app-height', `${h}px`);
+}
+
 /** Reads the raw env() insets once and writes sanitized values to :root. */
 export function applySafeAreaFix(): void {
   if (typeof document === 'undefined' || !document.body) return;

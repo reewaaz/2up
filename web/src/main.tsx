@@ -7,24 +7,27 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import { unlockAudio } from './lib/sound';
 import { markUserGesture } from './lib/haptics';
-import { applySafeAreaFix } from './lib/safeArea';
+import { applySafeAreaFix, applyViewportHeight } from './lib/safeArea';
 import { installTypingMode } from './lib/typingMode';
 
 // While a text field is focused, let the landing page flow/scroll behind the soft keyboard.
 installTypingMode();
 
-// Clamp bogus env(safe-area-inset-*) values from edge-to-edge in-app shells before first paint.
-applySafeAreaFix();
+const syncViewport = (): void => {
+  // Clamp bogus env(safe-area-inset-*) values from edge-to-edge in-app shells.
+  applySafeAreaFix();
+  // Size the 100%-height app shell from the truly visible viewport (not 100dvh).
+  applyViewportHeight();
+};
+syncViewport();
 let safeAreaRaf = 0;
-window.addEventListener(
-  'resize',
-  () => {
-    cancelAnimationFrame(safeAreaRaf);
-    safeAreaRaf = requestAnimationFrame(applySafeAreaFix);
-  },
-  { passive: true },
-);
-window.addEventListener('orientationchange', () => window.setTimeout(applySafeAreaFix, 120));
+const scheduleViewportSync = (): void => {
+  cancelAnimationFrame(safeAreaRaf);
+  safeAreaRaf = requestAnimationFrame(syncViewport);
+};
+window.addEventListener('resize', scheduleViewportSync, { passive: true });
+window.addEventListener('orientationchange', () => window.setTimeout(syncViewport, 120));
+window.visualViewport?.addEventListener('resize', scheduleViewportSync, { passive: true });
 
 // Browsers only allow audio/vibration after a user gesture — arm both on first touch/key.
 function armOnFirstGesture() {

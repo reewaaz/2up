@@ -24,6 +24,7 @@
   --font-mono: 'Space Mono', ui-monospace, 'SFMono-Regular', monospace;
   --safe-top: min(env(safe-area-inset-top, 0px), 56px);
   --safe-bottom: min(env(safe-area-inset-bottom, 0px), 34px);
+  --app-height: 100dvh;
 }
 
 *,
@@ -6214,7 +6215,7 @@ body {
 }
 
 .app {
-  height: 100dvh;
+  height: var(--app-height, 100dvh);
   min-height: 0;
   overflow: hidden;
 }
@@ -6225,10 +6226,18 @@ body {
 }
 
 .screen {
-  height: 100dvh;
+  height: var(--app-height, 100dvh);
   min-height: 0;
-  max-height: 100dvh;
+  max-height: var(--app-height, 100dvh);
   overflow: hidden;
+}
+
+/* Beats later single-class screen heights (lobby/winner/game screens) so every
+   screen follows the real visible viewport height written by applyViewportHeight(). */
+.app-layer .screen {
+  height: var(--app-height, 100dvh);
+  min-height: 0;
+  max-height: var(--app-height, 100dvh);
 }
 
 /* --------------------------------------------------------------------------
